@@ -62,9 +62,8 @@ $propeg_ogimg  = $propeg_site . '/img/gepegrna-structure.png';
     <link rel="shortcut icon" href="img/propeg-favicon.png">
 
     <link rel="stylesheet" href="slider/css/layui.css">
-    <link rel="stylesheet" href="css/styles.css?v=2.1.19">
+    <link rel="stylesheet" href="css/styles.css?v=2.1.20">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
     <script src="slider/layui.js"></script>
     <script defer src="https://asifalivk7analytics.duckdns.org/script.js" data-website-id="70a0ea41-6535-45b7-a240-4e5699f3e4c9"></script>
 </head>

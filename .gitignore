@@ -37,3 +37,10 @@ ext_tools/PRIDICT2/__pycache__/
 ext_tools/peglit/venv/
 ext_tools/peglit/__pycache__/
 .claude/
+
+# Windows-side virtualenvs (the Linux ones are ignored above)
+ext_tools/PRIDICT2/venv-win/
+ext_tools/peglit/venv-win/
+
+# Local copies of deployment files holding real host values (never publish)
+*.local

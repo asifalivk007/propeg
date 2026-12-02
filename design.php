@@ -185,6 +185,9 @@
 
                     <div class="param-item param-item-inline">
                         <label id="sl">Spacer length: 20</label>
+                        <i class="fas fa-question-circle"
+                            onclick="showCustomTooltip(this, 'Designs are produced for any spacer length (1-40 nt). The secondary-structure diagram is drawn for 17-20 nt spacers; outside that range the sequences are still shown.')"
+                            style="color: var(--primary-color); cursor: pointer; font-size: 0.9em; margin-left: 4px;"></i>
                         <input type="range" id="OnTargetLength" name="OnTargetLength" min="1" max="40" value="20">
                     </div>
 
@@ -408,7 +411,7 @@
 
 <div id="pridict-loading-overlay">
     <div class="pridict-spinner"></div>
-    <h2>Running Prediciton Model</h2>
+    <h2>Running Prediction Model</h2>
     <p>Sequence meets the flanking criteria.</p>
     <p>Efficiency scores are calculated for proposed pegRNAs.</p>
     <p>May take <strong>few minutes</strong>.</p>

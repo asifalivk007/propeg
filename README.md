@@ -113,7 +113,7 @@ pip install torch==2.0.1 --index-url https://download.pytorch.org/whl/cpu
 `requirements.txt` lists the same pinned set and can be used instead (`pip install -r requirements.txt`), but it relies on `--extra-index-url`, which does not *guarantee* pip picks the CPU wheel. The two-step command above is the verified install.
 
 ### Running the pegLIT linker server
-The linker API is a separate Flask service that **must be running** — `api/generate_linker.php` POSTs to it on `127.0.0.1:5001`. If it is down, linker computation fails.
+The linker API is a separate Flask service that **must be running** — `api/generate_linker.php` POSTs to it on `127.0.0.1:5013`. If it is down, linker computation fails.
 
 **Production (Linux, systemd + gunicorn):** edit `deploy/propeg-linker.service` to match your install path, then:
 ```bash

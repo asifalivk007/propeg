@@ -84,9 +84,11 @@ function finishError($error, $debug = null) {
 // Get POST data
 $inputSequence = $_POST['inputSequence'] ?? '';
 $PAM = $_POST['PAM'] ?? 'NGG';
-$User_PAM = $_POST['User_PAM'] ?? '';
+$User_PAM = substr($_POST['User_PAM'] ?? '', 0, 10);  // cap: the UI offers no length limit
 $CutToPAM = $_POST['CutToPAM'] ?? '-3';
-$OnTargetLength = $_POST['OnTargetLength'] ?? '20';
+// Clamp to the range the UI slider offers; a crafted POST could otherwise
+// request a 0-nt spacer, which yields no designs and no explanation.
+$OnTargetLength = (string) max(1, min(40, (int) ($_POST['OnTargetLength'] ?? 20)));
 $PE_window_min = $_POST['PE_window_min'] ?? '1';
 $PE_window_max = $_POST['PE_window_max'] ?? '15';
 $PBS_Length_min = $_POST['PBS_Length_min'] ?? '7';

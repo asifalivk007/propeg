@@ -45,7 +45,7 @@ $rt_for_peglit = revCom($rt);
 $pbs_for_peglit = revCom($pbs);
 
 // Prepare payload for Flask server
-$flask_url = "http://127.0.0.1:5001/api/compute_linker";
+$flask_url = "http://127.0.0.1:5013/api/compute_linker";
 
 $payload = json_encode([
     'spacer' => $spacer_for_peglit,

@@ -12,7 +12,7 @@
                 applications.</p>
             <div class="hero-buttons">
                 <button class="btn primary" onclick="window.location.href='design.php'">Start Designing</button>
-                <button class="btn secondary" onclick="window.location.href='Tutorial.php'">Learn More</button>
+                <button class="btn secondary" onclick="window.location.href='tutorial.php'">Learn More</button>
             </div>
 
             <div class="feature-card hero-feature-card"

@@ -2005,6 +2005,23 @@ footer {
     text-decoration: none !important;
 }
 
+/* Shown in place of the View button when the spacer length falls outside the
+   range the secondary-structure figures are drawn for (see results.php). */
+.pegrna-results-content .viz-unavailable,
+.viz-unavailable {
+    display: inline-block;
+    margin-left: 10px;
+    padding: 6px 10px;
+    font-size: 0.75rem;
+    font-style: italic;
+    color: #6b6b6b;
+    background: rgba(0, 0, 0, 0.04);
+    border: 1px dashed rgba(0, 0, 0, 0.18);
+    border-radius: 6px;
+    cursor: help;
+    white-space: nowrap;
+}
+
 .pegrna-results-content .view-structure-btn:hover,
 .view-structure-btn:hover {
     background: var(--secondary-color) !important;

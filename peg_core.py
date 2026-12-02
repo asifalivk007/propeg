@@ -907,7 +907,16 @@ def render_program_table(
     # Spacer-PAM row
     buf.write("  <tr>\n")
     buf.write('    <th align="left">Spacer-PAM:</th>\n')
-    buf.write(f'    <td>{program.on_target_seq}<span style="background-color:#8FBC8F">{program.pam_seq}</td>\n')
+    # The spacer and PAM share one cell but carry explicit data-* attributes so
+    # consumers never have to guess where the spacer ends: the spacer length is
+    # user-configurable (OnTargetLength, 1-40 nt) and the PAM may be 2 nt (NG),
+    # 3 nt (NGG) or any length at all (a custom IUPAC PAM).
+    buf.write(
+        f'    <td>{program.on_target_seq}'
+        f'<span style="background-color:#8FBC8F"'
+        f' data-spacer="{program.on_target_seq}" data-pam="{program.pam_seq}">'
+        f'{program.pam_seq}</span></td>\n'
+    )
     buf.write(f'	<td>({_format_gc_pct(program.spacer_gc_pct)}% GC)</td>\n')
     buf.write('	<td></td>\n')
     buf.write('	<td></td>\n')

@@ -110,7 +110,7 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
     <link rel="apple-touch-icon" href="img/propeg-favicon.png">
     <link rel="apple-touch-icon" sizes="180x180" href="img/propeg-favicon.png">
     <link rel="shortcut icon" href="img/propeg-favicon.png">
-    <link rel="stylesheet" href="css/styles.css?v=2.1.18">
+    <link rel="stylesheet" href="css/styles.css?v=2.1.20">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -534,6 +534,14 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
     <script>
         // Apply styling to recommended titles and recommendation rows on page load
         // Also add "View pegRNA" buttons to program tables
+        // The secondary-structure figures are drawn on a 20-nt protospacer window
+        // (visualization-react/src/components/Nuclease*.jsx). Outside this range the
+        // spacer text no longer lines up with the drawn duplex, so the diagram is
+        // withheld rather than shown wrong — the designs themselves are valid at
+        // any spacer length.
+        const SPACER_VIZ_MIN = 17;
+        const SPACER_VIZ_MAX = 20;
+
         document.addEventListener('DOMContentLoaded', function () {
             const content = document.querySelector('#printable-results');
             if (!content) return;
@@ -550,6 +558,7 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
 
                 let currentProgramData = {
                     spacer: '',
+                    pam: '',
                     pbs: '',
                     rtTemplate: '',
                     scaffoldMod: '',
@@ -579,11 +588,13 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
                         const label = cells[0].textContent.trim().toLowerCase();
                         const value = cells[1].textContent.trim();
 
-                        // Extract Spacer-PAM
+                        // Extract Spacer-PAM. This is the authoritative derivation —
+                        // it feeds the info bars, the full pegRNA sequences, the
+                        // structure-viewer payloads and the pegLIT linker request.
                         if (label.includes('spacer-pam') || label === 'spacer') {
-                            const spacerPam = value.replace(/\s/g, '');
-                            // PAM is usually last 3 chars (NGG/NG)
-                            currentProgramData.spacer = spacerPam.length >= 20 ? spacerPam.substring(0, 20) : spacerPam;
+                            const parts = splitSpacerPam(cells[1]);
+                            currentProgramData.spacer = parts.spacer;
+                            currentProgramData.pam = parts.pam;
                         }
 
                         // Extract Linker
@@ -646,7 +657,24 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
                 if (hasProgramHeader && currentProgramData.headerLastCell) {
                     const lastCell = currentProgramData.headerLastCell;
                     const mode = window.designMode || 'pegrna';
-                    if (!lastCell.querySelector('.view-structure-btn')) {
+                    // The structure figures are drawn for a SPACER_VIZ_MIN-SPACER_VIZ_MAX nt
+                    // spacer. Outside that range the diagram would misrepresent the design,
+                    // so show a notice instead of the View button. Every other output in
+                    // this table stays valid.
+                    const spacerLen = (currentProgramData.spacer || '').length;
+                    const vizOk = spacerLen >= SPACER_VIZ_MIN && spacerLen <= SPACER_VIZ_MAX;
+
+                    if (!vizOk) {
+                        if (!lastCell.querySelector('.viz-unavailable')) {
+                            const note = document.createElement('span');
+                            note.className = 'viz-unavailable';
+                            note.textContent = 'Structure diagram unavailable (' + spacerLen + ' nt spacer)';
+                            note.title = 'The secondary-structure diagram is drawn for spacers of '
+                                + SPACER_VIZ_MIN + '-' + SPACER_VIZ_MAX + ' nt. The sequences '
+                                + 'listed in this table are valid for this spacer length.';
+                            lastCell.appendChild(note);
+                        }
+                    } else if (!lastCell.querySelector('.view-structure-btn')) {
                         // Conditionally show only the View button matching the design mode
                         if (mode === 'pegrna') {
                             // View pegRNA Button
@@ -729,6 +757,59 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
                 .reverse()
                 .map(c => complement[c] || c)
                 .join('');
+        }
+
+        /**
+         * Split a "Spacer-PAM:" table cell into its spacer and PAM halves.
+         *
+         * Never cut at a fixed offset: the spacer length is user-configurable
+         * (1-40 nt, design.php) and the PAM may be 3 nt (NGG), 2 nt (NG) or any
+         * length at all (a custom IUPAC PAM).
+         *
+         * Preferred source is the data-spacer/data-pam attributes the design
+         * engine emits (peg_core.py, render_program_table). Jobs generated
+         * before those attributes existed are still handled: the PAM sits in a
+         * <span>, so the span's text is the PAM and the remainder is the spacer.
+         *
+         * The PE3/PE3b nicking-sgRNA rows use the same shape but nest a second
+         * span, hence the backwards scan for the innermost suffix span.
+         *
+         * @param {Element} cell  the <td> holding spacer+PAM
+         * @returns {{spacer: string, pam: string, spacerPam: string}}
+         */
+        function splitSpacerPam(cell) {
+            const spacerPam = (cell.textContent || '').replace(/\s/g, '');
+            const spans = cell.querySelectorAll('span');
+
+            for (let i = spans.length - 1; i >= 0; i--) {
+                const span = spans[i];
+
+                // Preferred: the engine states both halves explicitly.
+                const attrSpacer = span.getAttribute('data-spacer');
+                const attrPam = span.getAttribute('data-pam');
+                if (attrSpacer !== null && attrPam !== null) {
+                    return {
+                        spacer: attrSpacer.replace(/\s/g, ''),
+                        pam: attrPam.replace(/\s/g, ''),
+                        spacerPam: spacerPam
+                    };
+                }
+
+                // Fallback for jobs stored before the attributes existed:
+                // the span wraps exactly the PAM.
+                const pam = (span.textContent || '').replace(/\s/g, '');
+                if (pam && pam.length < spacerPam.length && spacerPam.endsWith(pam)) {
+                    return {
+                        spacer: spacerPam.slice(0, spacerPam.length - pam.length),
+                        pam: pam,
+                        spacerPam: spacerPam
+                    };
+                }
+            }
+
+            // No PAM span at all: the whole cell is the spacer.
+            // Never guess a PAM length here.
+            return { spacer: spacerPam, pam: '', spacerPam: spacerPam };
         }
 
         function getModifiedScaffoldDNA(scaffoldModStr) {
@@ -1334,9 +1415,12 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
             }
         }
 
-        // More thorough extraction from table
+        // More thorough extraction from table.
+        // Callers use this only as a PBS/RT/scaffold-mod fallback — the spacer is
+        // always taken from the DOMContentLoaded pass above. It shares
+        // splitSpacerPam() with that pass so the two can never drift apart.
         function extractPegRNAFromTable(table) {
-            const data = { spacer: '', pbs: '', rtTemplate: '', scaffoldMod: '', strand: 'sense' };
+            const data = { spacer: '', pam: '', pbs: '', rtTemplate: '', scaffoldMod: '', strand: 'sense' };
             const rows = table.querySelectorAll('tr');
 
             rows.forEach(row => {
@@ -1346,8 +1430,9 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
                     const value = cells[1].textContent.trim();
 
                     if (label.includes('spacer-pam') || label === 'spacer') {
-                        const spacerPam = value.replace(/\s/g, '');
-                        data.spacer = spacerPam.length >= 20 ? spacerPam.substring(0, 20) : spacerPam;
+                        const parts = splitSpacerPam(cells[1]);
+                        data.spacer = parts.spacer;
+                        data.pam = parts.pam;
                     }
                     if (label.includes('strand')) {
                         data.strand = value.toLowerCase().includes('reverse') ? 'antisense' : 'sense';

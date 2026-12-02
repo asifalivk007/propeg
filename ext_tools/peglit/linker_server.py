@@ -60,6 +60,6 @@ def compute_linker():
         return jsonify({'error': str(e), 'linker': 'NNNNNNNN', 'success': False}), 500
 
 if __name__ == '__main__':
-    print("Starting pegLIT Linker Server on port 5001...")
-    # Run on port 5001 to avoid common 5000 conflicts
-    app.run(host='127.0.0.1', port=5001, debug=False)
+    print("Starting pegLIT Linker Server on port 5013...")
+    # Run on port 5013 to avoid common 5000 conflicts
+    app.run(host='127.0.0.1', port=5013, debug=False)
