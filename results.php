@@ -212,13 +212,69 @@ function propegPositionLabel($start, $length)
  */
 function highlightMutation($seq)
 {
-    // Replace (ref/alt) with highlighted version
-    $highlighted = preg_replace(
-        '/\\(([^\\/]*)\\/([^\\)]*)\\)/',
-        '<span class="mutation-highlight">(<span class="ref">$1</span>/<span class="alt">$2</span>)</span>',
-        htmlspecialchars($seq)
-    );
-    return $highlighted;
+    if (!preg_match('/^(.*)\\(([^\\/]*)\\/([^\\)]*)\\)(.*)$/s', $seq, $m)) {
+        return htmlspecialchars($seq);
+    }
+    $alleles = propegHighlightAlleles($m[2], $m[3]);
+    return htmlspecialchars($m[1])
+        . '<span class="mutation-highlight">('
+        . '<span class="ref">' . $alleles['ref'] . '</span>/'
+        . '<span class="alt">' . $alleles['alt'] . '</span>)</span>'
+        . htmlspecialchars($m[4]);
+}
+
+/**
+ * Mark up the two alleles so only the bases that actually differ carry the
+ * strikethrough and the colour.
+ *
+ * A target edited at two sites arrives as one wide bracket whose middle is
+ * identical on both sides. Striking through all 19 nt of
+ * (AATGGATGAGCTTTTAGCT/TATGGATGAGCTTTTA) says the pegRNA rewrites every one of
+ * them, when it changes one base and drops three. The same alignment that
+ * drives the summary card decides what to emphasise here.
+ *
+ * @return array ref and alt as HTML, already escaped
+ */
+function propegHighlightAlleles($ref, $alt)
+{
+    // One-sided edits are wholly changed, and a pathological bracket is not
+    // worth an O(n*m) table: in both cases fall back to emphasising all of it.
+    if ($ref === '' || $alt === '' || strlen($ref) * strlen($alt) > 40000) {
+        return ['ref' => htmlspecialchars($ref), 'alt' => htmlspecialchars($alt)];
+    }
+
+    $refRuns = [];
+    $altRuns = [];
+    $push = function (&$runs, $same, $ch) {
+        $last = count($runs) - 1;
+        if ($last >= 0 && $runs[$last][0] === $same) {
+            $runs[$last][1] .= $ch;
+        } else {
+            $runs[] = [$same, $ch];
+        }
+    };
+
+    foreach (propegAlignOps($ref, $alt) as $op) {
+        if ($op[0] === '=') {
+            $push($refRuns, true, $op[1]);
+            $push($altRuns, true, $op[1]);
+        } elseif ($op[0] === '-') {
+            $push($refRuns, false, $op[1]);
+        } else {
+            $push($altRuns, false, $op[1]);
+        }
+    }
+
+    $render = function ($runs) {
+        $out = '';
+        foreach ($runs as $run) {
+            $text = htmlspecialchars($run[1]);
+            $out .= $run[0] ? '<span class="same">' . $text . '</span>' : $text;
+        }
+        return $out;
+    };
+
+    return ['ref' => $render($refRuns), 'alt' => $render($altRuns)];
 }
 
 // Results are keyed by job id (query/<job_id>.json), so concurrent designs
@@ -501,6 +557,16 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
             font-weight: bold;
         }
 
+        /* Bases that are identical in both alleles. They sit inside the bracket
+           only because a two-site edit is written as one span, so they must not
+           carry the strikethrough or the colour of a real change. */
+        .mutation-sequence .mutation-highlight .same {
+            color: #57534e;
+            font-weight: 400;
+            text-decoration: none;
+            opacity: 0.8;
+        }
+
         .pegrna-results-wrapper {
             background: white;
             border-radius: 12px;
@@ -746,8 +812,7 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
 
                         <div class="mutation-summary">
                             <?php if (count($mutationInfo['changes']) > 1): ?>
-                                <p class="mutation-combined-lead">One pegRNA carries
-                                    <?php echo count($mutationInfo['changes']); ?> separate changes:</p>
+                                <p class="mutation-combined-lead"><?php echo count($mutationInfo['changes']); ?> separate edits detected</p>
                                 <ul class="mutation-change-list">
                                     <?php foreach ($mutationInfo['changes'] as $change): ?>
                                         <li>
