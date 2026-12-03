@@ -327,9 +327,7 @@ function pridictTranslateEdit($seq) {
     if ($lenRef !== $lenAlt) {                 // pridict...py:144-147
         return ['sequence' => $seq, 'supported' => false,
                 'reason' => "PRIDICT2 scores substitutions, insertions and deletions, but not an "
-                                . "unequal-length replacement ({$lenRef} nt to {$lenAlt} nt). This target combines a "
-                                . "substitution and a deletion in one pegRNA, which the model was not trained on, "
-                                . "so no efficiency score is available. The designs below are unaffected."];
+                                . "unequal-length replacement ({$lenRef} nt to {$lenAlt} nt)."];
     }
 
     if ($lenRef > $limit) {

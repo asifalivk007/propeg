@@ -16,7 +16,8 @@ function parseMutationInfo($seq)
         'type' => 'Unknown',
         'ref' => '',
         'alt' => '',
-        'position' => 0
+        'position' => 0,
+        'changes' => []
     ];
 
     // Match the (ref/alt) pattern
@@ -29,8 +30,21 @@ function parseMutationInfo($seq)
         $info['alt'] = $alt ?: '-';
         $info['position'] = strlen($leftSeq) + 1;
 
+        // Break the bracket into the individual changes it really contains.
+        // A target edited at two sites arrives here as one wide bracket,
+        // because detectMutation() (js/script.js) trims only the common prefix
+        // and suffix and puts everything between them inside it. An A->T
+        // substitution with a GCT deletion 16 nt downstream therefore reads as
+        // a single 19 nt -> 16 nt "substitution", which is not what the pegRNA
+        // installs.
+        $info['changes'] = propegDecomposeEdit($ref, $alt, $info['position']);
+
         // Determine mutation type
-        if (empty($ref) && !empty($alt)) {
+        if (count($info['changes']) > 1) {
+            $info['type'] = 'Combined';
+        } elseif (count($info['changes']) === 1) {
+            $info['type'] = $info['changes'][0]['type'];
+        } elseif (empty($ref) && !empty($alt)) {
             $info['type'] = 'Insertion';
         } elseif (!empty($ref) && empty($alt)) {
             $info['type'] = 'Deletion';
@@ -40,6 +54,157 @@ function parseMutationInfo($seq)
     }
 
     return $info;
+}
+
+/**
+ * Align the two alleles and return the individual changes between them.
+ *
+ * Presentation only: the design engine still receives the original notation.
+ *
+ * @param  string $ref  reference allele from inside the brackets
+ * @param  string $alt  edited allele from inside the brackets
+ * @param  int    $base 1-based position of the first base of $ref in the input
+ * @return array        one entry per change: type, ref, alt, position, length
+ */
+function propegDecomposeEdit($ref, $alt, $base = 1)
+{
+    if ($ref === '' && $alt === '') {
+        return [];
+    }
+    if ($ref === '' || $alt === '') {
+        return [propegMakeChange($ref, $alt, $base)];
+    }
+    // The alignment below is O(n*m). Real edits are a handful of bases; refuse
+    // to build a huge table for a pathological input and fall back to one row.
+    if (strlen($ref) * strlen($alt) > 40000) {
+        return [propegMakeChange($ref, $alt, $base)];
+    }
+
+    $ops = propegAlignOps($ref, $alt);
+    $changes = [];
+    $k = 0;
+    $total = count($ops);
+    while ($k < $total) {
+        if ($ops[$k][0] === '=') {
+            $k++;
+            continue;
+        }
+        $start = $ops[$k][2];
+        $del = '';
+        $ins = '';
+        while ($k < $total && $ops[$k][0] !== '=') {
+            if ($ops[$k][0] === '-') {
+                $del .= $ops[$k][1];
+            } else {
+                $ins .= $ops[$k][1];
+            }
+            $k++;
+        }
+        $changes[] = propegMakeChange($del, $ins, $base + $start);
+    }
+    return $changes;
+}
+
+/**
+ * Longest-common-subsequence alignment of two sequences.
+ *
+ * One entry per operation: ['=' | '-' | '+', base, offset within $a]. Ties
+ * prefer a deletion, so a deleted run and the inserted run that replaces it
+ * come out adjacent and propegDecomposeEdit reads them as one substitution
+ * rather than a deletion followed by an insertion.
+ */
+function propegAlignOps($a, $b)
+{
+    $n = strlen($a);
+    $m = strlen($b);
+    $dp = array_fill(0, $n + 1, array_fill(0, $m + 1, 0));
+    for ($i = $n - 1; $i >= 0; $i--) {
+        for ($j = $m - 1; $j >= 0; $j--) {
+            $dp[$i][$j] = ($a[$i] === $b[$j])
+                ? $dp[$i + 1][$j + 1] + 1
+                : max($dp[$i + 1][$j], $dp[$i][$j + 1]);
+        }
+    }
+
+    $ops = [];
+    $i = 0;
+    $j = 0;
+    while ($i < $n && $j < $m) {
+        if ($a[$i] === $b[$j]) {
+            $ops[] = ['=', $a[$i], $i];
+            $i++;
+            $j++;
+        } elseif ($dp[$i + 1][$j] >= $dp[$i][$j + 1]) {
+            $ops[] = ['-', $a[$i], $i];
+            $i++;
+        } else {
+            $ops[] = ['+', $b[$j], $i];
+            $j++;
+        }
+    }
+    while ($i < $n) {
+        $ops[] = ['-', $a[$i], $i];
+        $i++;
+    }
+    while ($j < $m) {
+        $ops[] = ['+', $b[$j], $i];
+        $j++;
+    }
+    return $ops;
+}
+
+/** Classify one deleted/inserted pair into a named change. */
+function propegMakeChange($del, $ins, $position)
+{
+    $lenDel = strlen($del);
+    $lenIns = strlen($ins);
+    if ($lenDel > 0 && $lenIns === 0) {
+        $type = 'Deletion';
+    } elseif ($lenDel === 0 && $lenIns > 0) {
+        $type = 'Insertion';
+    } elseif ($lenDel === $lenIns) {
+        $type = 'Substitution';
+    } else {
+        $type = 'Replacement';
+    }
+    return [
+        'type' => $type,
+        'ref' => $del,
+        'alt' => $ins,
+        'position' => $position,
+        'length' => max($lenDel, $lenIns),
+    ];
+}
+
+/** One change as a sentence. Returns HTML; the caller echoes it unescaped. */
+function propegChangeSummary(array $c)
+{
+    $ref = htmlspecialchars($c['ref'] !== '' ? $c['ref'] : '-');
+    $alt = htmlspecialchars($c['alt'] !== '' ? $c['alt'] : '-');
+    switch ($c['type']) {
+        case 'Deletion':
+            return 'Deletion of <strong>' . $ref . '</strong> (' . strlen($c['ref']) . ' bp) at '
+                . propegPositionLabel($c['position'], strlen($c['ref']));
+        case 'Insertion':
+            return 'Insertion of <strong>' . $alt . '</strong> (' . strlen($c['alt']) . ' bp) at '
+                . propegPositionLabel($c['position'], 1);
+        case 'Replacement':
+            return '<strong>' . $ref . '</strong> &rarr; <strong>' . $alt . '</strong> ('
+                . strlen($c['ref']) . ' nt to ' . strlen($c['alt']) . ' nt) at '
+                . propegPositionLabel($c['position'], strlen($c['ref']));
+        default:
+            return '<strong>' . $ref . '</strong> &rarr; <strong>' . $alt . '</strong> at '
+                . propegPositionLabel($c['position'], strlen($c['ref']));
+    }
+}
+
+/** "position 148" for a single base, "positions 164-166" for a run. */
+function propegPositionLabel($start, $length)
+{
+    if ($length > 1) {
+        return 'positions <strong>' . $start . '&ndash;' . ($start + $length - 1) . '</strong>';
+    }
+    return 'position <strong>' . $start . '</strong>';
 }
 
 /**
@@ -223,6 +388,71 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
         .mutation-type-badge.unknown {
             background: #6b7280;
             color: white;
+        }
+
+        .mutation-type-badge.combined {
+            background: linear-gradient(135deg, #a855f7, #6d28d9);
+            color: white;
+        }
+
+        .mutation-type-badge.replacement {
+            background: linear-gradient(135deg, #f59e0b, #b45309);
+            color: white;
+        }
+
+        /* A target edited at two sites arrives as one wide bracket, so the card
+           lists what the pegRNA actually installs rather than the bracket. */
+        .mutation-summary p.mutation-combined-lead {
+            margin: 0 0 0.6rem;
+            font-size: 0.95rem;
+            color: #475569;
+        }
+
+        .mutation-change-list {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .mutation-change-list li {
+            display: flex;
+            align-items: baseline;
+            flex-wrap: wrap;
+            gap: 0.6rem;
+            font-size: 1.05rem;
+            color: var(--text-primary);
+        }
+
+        .change-type {
+            flex: 0 0 auto;
+            min-width: 6.5rem;
+            text-align: center;
+            padding: 3px 10px;
+            border-radius: 20px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            color: white;
+        }
+
+        .change-type.substitution {
+            background: #1d4ed8;
+        }
+
+        .change-type.deletion {
+            background: #b91c1c;
+        }
+
+        .change-type.insertion {
+            background: #15803d;
+        }
+
+        .change-type.replacement {
+            background: #b45309;
         }
 
         .mutation-summary {
@@ -515,21 +745,19 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
                         </div>
 
                         <div class="mutation-summary">
-                            <?php if ($mutationInfo['type'] === 'Substitution'): ?>
-                                <p><strong><?php echo htmlspecialchars($mutationInfo['ref']); ?></strong> →
-                                    <strong><?php echo htmlspecialchars($mutationInfo['alt']); ?></strong> at position
-                                    <strong><?php echo $mutationInfo['position']; ?></strong>
-                                </p>
-                            <?php elseif ($mutationInfo['type'] === 'Deletion'): ?>
-                                <p>Deletion of <strong><?php echo htmlspecialchars($mutationInfo['ref']); ?></strong>
-                                    (<?php echo strlen($mutationInfo['ref']); ?> bp) at position
-                                    <strong><?php echo $mutationInfo['position']; ?></strong>
-                                </p>
-                            <?php elseif ($mutationInfo['type'] === 'Insertion'): ?>
-                                <p>Insertion of <strong><?php echo htmlspecialchars($mutationInfo['alt']); ?></strong>
-                                    (<?php echo strlen($mutationInfo['alt']); ?> bp) at position
-                                    <strong><?php echo $mutationInfo['position']; ?></strong>
-                                </p>
+                            <?php if (count($mutationInfo['changes']) > 1): ?>
+                                <p class="mutation-combined-lead">One pegRNA carries
+                                    <?php echo count($mutationInfo['changes']); ?> separate changes:</p>
+                                <ul class="mutation-change-list">
+                                    <?php foreach ($mutationInfo['changes'] as $change): ?>
+                                        <li>
+                                            <span class="change-type <?php echo strtolower($change['type']); ?>"><?php echo htmlspecialchars($change['type']); ?></span>
+                                            <span class="change-text"><?php echo propegChangeSummary($change); ?></span>
+                                        </li>
+                                    <?php endforeach; ?>
+                                </ul>
+                            <?php elseif (count($mutationInfo['changes']) === 1): ?>
+                                <p><?php echo propegChangeSummary($mutationInfo['changes'][0]); ?></p>
                             <?php endif; ?>
                         </div>
                     </div>
