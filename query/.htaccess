@@ -1,0 +1,4 @@
+# Per-job artifacts: parameter files, status JSON, worker logs and rendered
+# results, all holding user-submitted sequences. Nothing here is ever fetched
+# by the browser directly - results.php reads them server-side.
+Require all denied

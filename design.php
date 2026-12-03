@@ -263,7 +263,7 @@
                             <input type="checkbox" name="Nick_Model" value="Both" id="nick-model">
                             <span id="nick-distance-wrap"
                                 style="display:none; align-items:center; gap:8px; white-space:nowrap;">
-                                <label for="Nick_Distance_min" style="margin:0;">Nick-to-nick distance (nt):</label>
+                                <label for="Nick_Distance_min" style="margin:0;" title="Applies in full to PE3. A PE3b nick must sit inside the edited protospacer, so only the upper bound is enforced for it; a closer PE3b nick is still reported and flagged. Neither model returns a 0 nt offset.">Nick-to-nick distance (nt):</label>
                                 <input type="number" name="Nick_Distance_min" id="Nick_Distance_min"
                                     class="layui-input" min="0" max="200" value="40" style="width:70px;">
                                 <span>-</span>

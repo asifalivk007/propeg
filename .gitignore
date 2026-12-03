@@ -6,7 +6,10 @@ globe_cache.json
 city_coords.json
 
 # Ignore temporary query files (async job artifacts: .request.json/.fa/.result/.json/.log)
-query/
+# but NOT query/.htaccess, which denies public access to them. Note "query/*"
+# rather than "query/": git cannot un-ignore a path inside an ignored directory.
+query/*
+!query/.htaccess
 
 # Ad-hoc diagnostics
 sleeptest.php

@@ -390,19 +390,14 @@ function locatePythonExe() {
  * Parse the result HTML to extract structured pegRNA data
  */
 function parseResultHTML($html) {
+    // The dual-pegRNA banner is NOT parsed here. peg_core.py writes it as
+    // "Dual-pegRNA Supported/Unsupported: ..." into the result HTML, and
+    // results.php reads that paragraph directly (see the CSV export). A
+    // former parse here searched for "dual-pegRNA model could be used",
+    // wording the engine has never produced, so it always reported false.
     $results = [
         'programs' => [],
-        'dualPegRNA' => false,
-        'dualPegRNAMessage' => ''
     ];
-    
-    // Check for dual-pegRNA model message
-    if (preg_match('/dual-pegRNA model could be used/i', $html)) {
-        $results['dualPegRNA'] = true;
-        $results['dualPegRNAMessage'] = 'Dual-pegRNA model can be used!';
-    } elseif (preg_match('/dual-pegRNA model could not be used/i', $html)) {
-        $results['dualPegRNAMessage'] = 'Dual-pegRNA model cannot be used.';
-    }
     
     // Split by table to get individual programs
     preg_match_all('/<table[^>]*>(.*?)<\/table>/s', $html, $tables);
@@ -420,8 +415,6 @@ function parseResultHTML($html) {
                 'spacerGC' => '',
                 'pbs' => [],
                 'rt' => [],
-                'forwardPrimer' => '',
-                'reversePrimer' => ''
             ];
         }
         
@@ -470,17 +463,11 @@ function parseResultHTML($html) {
             }
         }
         
-        // Extract primers
-        if (preg_match('/Forward primer.*?<td[^>]*>([^<]+)<\/td>/s', $tableContent, $fwdMatch)) {
-            if ($currentProgram) {
-                $currentProgram['forwardPrimer'] = trim($fwdMatch[1]);
-            }
-        }
-        if (preg_match('/Reverse primer.*?<td[^>]*>([^<]+)<\/td>/s', $tableContent, $revMatch)) {
-            if ($currentProgram) {
-                $currentProgram['reversePrimer'] = trim($revMatch[1]);
-            }
-        }
+        // Primers are deliberately not parsed. The engine renders them as
+        // <td ...><span ...>SEQUENCE</td>, and these patterns required a <td>
+        // whose content starts with a non-"<" character, so they never matched
+        // and both fields were always empty. Nothing consumed them; the primer
+        // sequences remain in the result HTML that results.php renders.
         
         if ($currentProgram && !empty($currentProgram['spacerPAM'])) {
             $results['programs'][] = $currentProgram;

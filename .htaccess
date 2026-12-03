@@ -17,8 +17,14 @@ Options -Indexes
     Require all denied
 </FilesMatch>
 
-# Block access to internal data files
-<FilesMatch "(?i)\.(json|md|log|env|ini|bak)$">
+# Block access to internal data files.
+#   py/pyc  the design engine (peg_core.py, propeg.py) - Apache would
+#           otherwise serve them as text/plain, since only .php is handled.
+#   fa/result  per-job parameter files and rendered results in query/,
+#           which hold user-submitted sequences.
+#   sh/bat/vbs/service  helper and deployment scripts.
+# robots.txt, sitemap.xml and the root LICENSE are deliberately not listed.
+<FilesMatch "(?i)\.(json|md|log|env|ini|bak|py|pyc|pyo|fa|result|sh|bat|vbs|service|yml|yaml|lock|sql)$">
     Require all denied
 </FilesMatch>
 

@@ -1,0 +1,10 @@
+# Vendored third-party engines (pegLIT, PRIDICT2) plus their virtualenvs,
+# trained models and job output. PHP invokes them server-side; the browser
+# never fetches them.
+Require all denied
+
+# Exception: about.php links both upstream licences, and the licences
+# require that they travel with the code.
+<Files "LICENSE">
+    Require all granted
+</Files>

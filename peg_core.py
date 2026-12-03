@@ -365,6 +365,10 @@ class NickEntry:
     distance: int        # signed nt from the pegRNA nick (opposite strand)
     gc_pct: float
     edit_specific: bool  # True for PE3b (recognises only the edited allele)
+    # |distance| below the caller's nick_min. PE3b only: it keeps close nicks
+    # that PE3 rejects, because edit specificity pins the nick near the edit.
+    # The design is valid - it carries a higher indel rate.
+    elevated_indel_risk: bool = False
 
 
 @dataclass
@@ -501,6 +505,17 @@ def build_rt_entries(
 
 PE3_TARGET_DISTANCE = 50   # Anzalone 2019: a complementary-strand nick ~50 nt away works best
 
+# Two opposed nicks at the same position are not a pair of nicks - they are a
+# blunt double-strand break. This is the only lower bound either model imposes,
+# and a larger floor would not buy anything: paired nicks generate DSBs across
+# an offset window >100 bp wide (Ran 2013), so no achievable minimum distance
+# prevents one, and the 40-90 nt figure is an indel-minimisation window rather
+# than a DSB threshold.
+MIN_NICK_SEPARATION = 1
+
+# Nick-to-nick window used when Nick_Distance is absent or empty.
+NICK_RANGE_DEFAULT = (40, 100)
+
 
 def _is_pure_dna(seq: str) -> bool:
     return bool(seq) and all(c in "ACGT" for c in seq)
@@ -563,8 +578,24 @@ def build_nick_entries(
 
     PE3  — scans the wildtype strand; keeps nicks ``nick_min``..``nick_max`` nt
            from the pegRNA nick and picks the one closest to ~50 nt.
-    PE3b — scans the edited strand; keeps only nicks whose seed+PAM is absent in
-           the wildtype (edit-specific) and picks the one closest to the nick.
+    PE3b — scans the edited strand; keeps only nicks whose seed+PAM is absent
+           from the wildtype (edit-specific), applies ``nick_max`` but *not*
+           ``nick_min``, and returns the survivor with the largest
+           separation from the pegRNA nick.
+
+    ``nick_min`` is deliberately not applied to PE3b. Edit specificity requires
+    the edit inside the nicking protospacer, which pins the candidate band to
+    roughly [-6, +21] nt for the shipped defaults (``dist = e - k - cut_to_pam``
+    for a PE-window offset ``e`` in 0..18 and a seed offset ``k`` in 0..9), so a
+    40 nt floor would discard the whole PE3b class. No target distance is
+    applied either: ``PE3_TARGET_DISTANCE`` is an observation about PE3, and
+    no PE3b optimum has been published, so assuming one would be inventing a
+    result. The rule is only that indel risk falls as the two nicks separate,
+    hence the largest available separation wins. A PE3b nick closer than the
+    caller's ``nick_min`` is still returned, flagged ``elevated_indel_risk``.
+
+    Both models reject ``abs(distance) < MIN_NICK_SEPARATION``: coincident
+    opposed nicks are a blunt double-strand break, not a pair of nicks.
     """
     model = (nick_model or "Off").lower()
     want_pe3 = model in ("pe3", "both")
@@ -583,6 +614,8 @@ def build_nick_entries(
             if "TTTTT" in spacer:
                 continue
             dist = cut_pos - primary_cut
+            if abs(dist) < MIN_NICK_SEPARATION:
+                continue          # coincident opposed nicks = blunt DSB
             if not (nick_min <= abs(dist) <= nick_max):
                 continue
             score = abs(abs(dist) - PE3_TARGET_DISTANCE)
@@ -591,12 +624,13 @@ def build_nick_entries(
                 pe3 = NickEntry(
                     kind="PE3", spacer=spacer, pam=reverse_complement(pam), distance=dist,
                     gc_pct=gc_fraction(spacer) * 100.0, edit_specific=False,
+                    elevated_indel_risk=False,   # the filter above makes this provable
                 )
 
     if want_pe3b:
         rc_pam = reverse_complement_pam(pam_pattern)
         indel = length_alt - length_ref   # 0 for substitutions
-        best_abs = None
+        best_sep = None
         for spacer, pam, cut_pos, pstart in _scan_opposite_strand_nicks(
             alt_u, pam_pattern, on_target_length, cut_to_pam
         ):
@@ -610,13 +644,22 @@ def build_nick_entries(
             # map the edited-frame cut back to the wildtype frame for a comparable distance
             cut_ref = cut_pos - indel if cut_pos > length_left else cut_pos
             dist = cut_ref - primary_cut
+            if abs(dist) < MIN_NICK_SEPARATION:
+                continue          # coincident opposed nicks = blunt DSB
             if abs(dist) > nick_max:
                 continue
-            if best_abs is None or abs(dist) < best_abs:
-                best_abs = abs(dist)
+            # nick_min is deliberately NOT applied here - see the docstring.
+            # No distance optimum is assumed: PE3_TARGET_DISTANCE is an
+            # observation about PE3 (Anzalone 2019) and no equivalent has been
+            # published for PE3b. Among edit-specific candidates simply take
+            # the largest separation, since indel risk falls as the two nicks
+            # move apart.
+            if best_sep is None or abs(dist) > best_sep:
+                best_sep = abs(dist)
                 pe3b = NickEntry(
                     kind="PE3b", spacer=spacer, pam=reverse_complement(pam), distance=dist,
                     gc_pct=gc_fraction(spacer) * 100.0, edit_specific=True,
+                    elevated_indel_risk=abs(dist) < nick_min,
                 )
 
     return pe3, pe3b
@@ -666,8 +709,8 @@ class DesignParams:
     downstream3: str
     # PE3/PE3b secondary nicking sgRNA (default Off keeps legacy behaviour).
     nick_model: str = "Off"
-    nick_min: int = 40
-    nick_max: int = 100
+    nick_min: int = NICK_RANGE_DEFAULT[0]
+    nick_max: int = NICK_RANGE_DEFAULT[1]
 
     @staticmethod
     def from_param_dict(d: Dict[str, str]) -> "DesignParams":
@@ -682,14 +725,28 @@ class DesignParams:
         rt_len = rng("RT_Length")
 
         nick_model = d.get("Nick_Model", "Off")
-        nick_min, nick_max = 40, 100
-        nick_range = d.get("Nick_Distance", "")
-        if "-" in nick_range:
-            lo, hi = nick_range.split("-", 1)
+        nick_min, nick_max = NICK_RANGE_DEFAULT
+        nick_range = d.get("Nick_Distance", "").strip()
+        if nick_range:
+            lo, sep, hi = nick_range.partition("-")
+            if not sep:
+                raise DesignError(
+                    f'Nick_Distance must be "min-max", got "{nick_range}"'
+                )
             try:
                 nick_min, nick_max = int(lo), int(hi)
             except ValueError:
-                nick_min, nick_max = 40, 100
+                raise DesignError(
+                    f'Nick_Distance bounds must be whole numbers, got "{nick_range}"'
+                ) from None
+            if nick_min < 0 or nick_max < 0:
+                raise DesignError(
+                    f"Nick_Distance bounds must not be negative: {nick_range}"
+                )
+            if nick_min > nick_max:
+                raise DesignError(
+                    f"Nick_Distance minimum ({nick_min}) exceeds maximum ({nick_max})"
+                )
 
         return DesignParams(
             pam=d["PAM"],
@@ -966,11 +1023,20 @@ def render_program_table(
         if nick is None:
             continue
         sign = "+" if nick.distance >= 0 else ""
-        note = " (edit-specific)" if nick.edit_specific else ""
+        note = " (edit-specific; edit in PAM-proximal seed)" if nick.edit_specific else ""
+        risk = (
+            ' <span style="color:#B22222">&#9888; below your minimum'
+            ' nick-to-nick distance &mdash; elevated indel risk</span>'
+        ) if nick.elevated_indel_risk else ""
         buf.write("  <tr>\n")
         buf.write(f'    <th align="left"><span style="color:#006400">{nick.kind} nicking sgRNA:</th>\n')
         buf.write(f'    <td><span style="color:#006400">{nick.spacer}<span style="background-color:#FFD9A0">{nick.pam}</span></td>\n')
-        buf.write(f'	<td><span style="color:#006400">{sign}{nick.distance} nt from nick{note}</td>\n')
+        buf.write(
+            f'	<td><span style="color:#006400"'
+            f' data-nick-distance="{nick.distance}"'
+            f' data-nick-risk="{1 if nick.elevated_indel_risk else 0}"'
+            f'>{sign}{nick.distance} nt from nick{note}{risk}</td>\n'
+        )
         buf.write(f'	<td><span style="color:#006400">{_format_gc_pct(nick.gc_pct)}% GC</td>\n')
         buf.write('	<td></td>\n')
         buf.write("  </tr>\n")

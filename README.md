@@ -13,7 +13,7 @@ One target per run. The design engine is pure Python; the ML and linker tools ru
 - **g-pegRNA** — substitutes the **terminal three nucleotides of the 86-nt scaffold** (and their pairing partners in the scaffold stem) with bases complementary to the RT template, extending the scaffold–template duplex by 3 bp. The scaffold length stays fixed at 86 nt: the bases are *replaced*, not appended.
 - **epegRNA** — appends a 3′ structured motif (**tevopreQ₁**) to the RT template through a computationally optimised linker, on the standard unmodified scaffold, to slow exonucleolytic degradation.
 - **g-epegRNA** — combines both: the g-pegRNA scaffold substitution *and* the 3′ tevopreQ₁ motif with its optimised linker.
-- **PE3 / PE3b nicking** *(optional)* — designs a secondary nicking sgRNA on the non-edited strand within a chosen nick-to-nick distance range, preferring an edit-specific **PE3b** nick when one exists.
+- **PE3 / PE3b nicking** *(optional)* — designs a secondary nicking sgRNA on the non-edited strand, preferring an edit-specific **PE3b** nick when one exists. **PE3** candidates are confined to your chosen nick-to-nick distance range and the one nearest ~50 nt (Anzalone 2019) is reported. **PE3b** requires the edit inside the nicking protospacer, so only the *upper* bound applies and the most widely separated candidate is reported (no PE3b distance optimum has been published, so none is assumed) — such nicks sit close to the pegRNA nick by construction, and one closer than your chosen minimum is still reported but flagged as carrying elevated indel risk. Both models reject a 0 nt offset, which would be a blunt double-strand break rather than a pair of nicks.
 
 ### 🤖 Integrated prediction and optimisation
 - **PRIDICT2.0 scoring** — reports the deep-learning `deep_HEK` editing-efficiency score per candidate. Requires **≥99 bp of flanking sequence on both sides** of the edit; shorter targets are designed without scores.
@@ -161,7 +161,7 @@ The pegRNA design procedure implements the approach described in Lin, Q., Jin, S
 **Third-Party Tooling** (retains its own original license):
 - [pegLIT](ext_tools/peglit/LICENSE) (BSD 3-Clause) — *Broad Institute & Harvard* — Nelson et al., *Nat. Biotechnol.* **40**, 402–410 (2022)
 - [PRIDICT2.0](ext_tools/PRIDICT2/LICENSE) (MIT) — *Krauthammer Lab & Schwank Lab* — Mathis et al., *Nat. Biotechnol.* (2024)
-- [pegFinder](https://github.com/rdchow/pegfinder) (MIT) — *Chow et al., Nat. Biomed. Eng.* **5**, 190–194 (2021) — its PE3/PE3b nick-finding logic is ported into `peg_core.py`, where the upstream MIT notice is retained inline.
+- [pegFinder](https://github.com/rdchow/pegfinder) (MIT) — *Chow et al., Nat. Biomed. Eng.* **5**, 190–194 (2021) — its PE3/PE3b nick-finding logic is ported into `peg_core.py`, where the upstream MIT notice is retained inline. PROpeg's PE3b candidate *selection* rule differs from upstream (see `build_nick_entries`).
 
 ---
 

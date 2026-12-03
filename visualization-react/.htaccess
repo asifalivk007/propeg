@@ -1,0 +1,3 @@
+# React sources for the structure diagrams. The browser loads the BUILT
+# bundles from js/*-visualization.min.js, never anything in here.
+Require all denied
