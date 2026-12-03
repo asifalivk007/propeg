@@ -20,12 +20,12 @@ if (!is_dir($query_dir)) {
     mkdir($query_dir, 0777, true);
 }
 
-// Opportunistic cleanup: drop job artifacts older than 24h.
-foreach (glob($query_dir . '/*') as $old) {
-    if (is_file($old) && (time() - filemtime($old)) > 86400) {
-        @unlink($old);
-    }
-}
+// Opportunistic retention sweep, so an install with no scheduled task still
+// bounds its own disk use. The window, the rules and the operator CLI all
+// live in tools/cleanup_jobs.php, which results.php also reads so the
+// "expired" page can never disagree with what was actually deleted.
+require_once __DIR__ . '/tools/cleanup_jobs.php';
+propegSweepAll(__DIR__);
 
 $job_id = date('Y-m-d_H-i-s') . '_' . bin2hex(random_bytes(4));
 

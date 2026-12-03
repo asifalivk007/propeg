@@ -61,6 +61,8 @@ function highlightMutation($seq)
 $results = null;
 $inputSequence = '';
 $error = null;
+$errorTitle = null;   // headline above $error, when there is something better to say
+$errorKind = null;    // 'expired' switches the notice from red to amber
 
 if (isset($_GET['job'])) {
     // Sanitize to a bare job id (defends against path traversal).
@@ -78,7 +80,26 @@ if (isset($_GET['job'])) {
                 : 'No results to display. Please go back and design a pegRNA first.';
         }
     } else {
-        $error = 'No results to display. Please go back and design a pegRNA first.';
+        // The job id carries its own creation time (submit_design.php mints it
+        // as date('Y-m-d_H-i-s') . '_' . 8 hex), so a link that outlived the
+        // retention window can still be told apart from a mistyped one long
+        // after the files themselves are gone.
+        require_once __DIR__ . '/tools/cleanup_jobs.php';
+        $jobInfo = propegInspectJobId($job_id);
+        if ($jobInfo['valid']) {
+            $errorKind = 'expired';
+            $errorTitle = 'This results link has expired';
+            $error = sprintf(
+                'PROpeg keeps design results for %d days, and this one was created on %s. '
+                . 'Its sequences and settings are no longer on the server, so the design '
+                . 'needs running again.',
+                PROPEG_JOB_RETENTION_DAYS,
+                date('j F Y', $jobInfo['created'])
+            );
+        } else {
+            $errorTitle = 'Results not found';
+            $error = 'That link does not point at a design job. Please go back and design a pegRNA first.';
+        }
     }
 } elseif (isset($_SESSION['pegrna_results'])) {
     // Legacy fallback (single-slot session hand-off).
@@ -338,6 +359,25 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
             color: var(--primary-color, #034078) !important;
         }
 
+        /* Shown when PRIDICT2 produced no score, in place of the silent
+           absence of the Efficiency Score column. */
+        .pridict-note {
+            margin: 0 0 18px;
+            padding: 12px 16px;
+            border-left: 4px solid #b45309;
+            background: #fffbeb;
+            color: #7c2d12;
+            font-size: 0.95rem;
+            line-height: 1.5;
+            border-radius: 4px;
+        }
+
+        .pridict-note strong {
+            display: block;
+            margin-bottom: 4px;
+            color: #92400e;
+        }
+
         .pegrna-results-content .recommendation-row td:first-child {
             color: #b91c1c !important;
             font-weight: bold;
@@ -349,6 +389,28 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
             padding: 2rem;
             border-radius: 8px;
             text-align: center;
+        }
+
+        .error-message h2 {
+            margin: 0.5rem 0 0.75rem;
+            font-size: 1.35rem;
+        }
+
+        .error-message p {
+            margin: 0 auto;
+            max-width: 46rem;
+            line-height: 1.6;
+        }
+
+        /* An expired link is not a failure, just a link that ran out of time. */
+        .error-message.expired {
+            background: #fffbeb;
+            color: #7c2d12;
+            border: 1px solid #fcd34d;
+        }
+
+        .error-message.expired h2 {
+            color: #92400e;
         }
 
         .actions-bar {
@@ -428,8 +490,11 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
         </div>
 
         <?php if ($error): ?>
-            <div class="error-message">
-                <i class="fas fa-exclamation-circle"></i>
+            <div class="error-message<?php echo $errorKind ? ' ' . htmlspecialchars($errorKind) : ''; ?>">
+                <i class="fas <?php echo $errorKind === 'expired' ? 'fa-clock' : 'fa-exclamation-circle'; ?>"></i>
+                <?php if ($errorTitle): ?>
+                    <h2><?php echo htmlspecialchars($errorTitle); ?></h2>
+                <?php endif; ?>
                 <p><?php echo htmlspecialchars($error); ?></p>
                 <a href="design.php" class="btn primary" style="margin-top: 1rem;">
                     <i class="fas fa-arrow-left"></i> Go to Design Page
@@ -489,6 +554,15 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
                         $html = preg_replace('/<\/?html[^>]*>/i', '', $html);
                         $html = preg_replace('/<\/?body[^>]*>/i', '', $html);
                         $html = preg_replace('/<\/?!DOCTYPE[^>]*>/i', '', $html);
+                        // No efficiency score: say why, rather than leaving the
+                        // Efficiency Score column silently absent. Printed before
+                        // the table so it is seen with the designs it applies to.
+                        if (empty($results['pridictDict']) && !empty($results['pridictNote'])) {
+                            echo '<div class="pridict-note"><strong>No efficiency prediction for this target</strong>'
+                                . htmlspecialchars($results['pridictNote'], ENT_QUOTES, "UTF-8")
+                                . '</div>';
+                        }
+
                         echo $html;
 
                         // If PRIDICT model ran successfully, inject scores into the HTML

@@ -1,0 +1,4 @@
+# Operator scripts, run from the command line only. cleanup_jobs.php is also
+# included by submit_design.php, which reaches it on disk rather than over
+# HTTP. Caddy ignores .htaccess, so the script carries its own SAPI guard too.
+Require all denied

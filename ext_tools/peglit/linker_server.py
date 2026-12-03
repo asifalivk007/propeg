@@ -35,8 +35,11 @@ def compute_linker():
 
         linker_pattern = "N" * linker_length
 
-        # By default, pegLIT does num_repeats=10 and num_steps=250 (2500 RNA folds)
-        # This takes ~4 minutes in Python.
+        # No parameter overrides: peglit_min.pegLIT already carries pegLIT
+        # upstream defaults (num_repeats=10, num_steps=250, seed=2020), and the
+        # search is seeded and deterministic, so any deviation silently yields a
+        # different linker from the reference tool at peglit.liugroup.us.
+        # 2500 RNA folds take roughly a minute on the production VM.
         linkers = peglit_min.pegLIT(
             seq_spacer=spacer,
             seq_scaffold=scaffold,
@@ -44,8 +47,6 @@ def compute_linker():
             seq_pbs=pbs,
             seq_motif=motif,
             linker_pattern=linker_pattern,
-            num_repeats=10, 
-            num_steps=200
         )
 
         result = "NNNNNNNN"

@@ -62,6 +62,8 @@ propeg/
 │   └── src/                         # JSX components compiled via Vite
 ├── css/                             # Responsive styling and animations
 ├── deploy/                          # Server deployment scripts and service files
+├── tools/                           # Operator scripts (CLI only, denied over HTTP)
+│   └── cleanup_jobs.php             # Retention sweep for query/ and PRIDICT2 CSVs
 └── img/                             # UI assets and institutional logos
 ```
 
@@ -72,6 +74,35 @@ Long jobs never hold an HTTP connection open (any proxy/CDN would time them out)
 1. The browser POSTs to `submit_design.php`, which queues the request and returns a **job id** immediately.
 2. A **detached CLI worker** (`php process_pegrna.php <job_id>`) runs `propeg.py` and, when the edit has ≥99 bp flanks on both sides, PRIDICT2.0. A file-lock semaphore bounds concurrent heavy jobs.
 3. The browser polls `job_status.php?job=<id>` every few seconds and loads `results.php?job=<id>` once the status is `done`.
+
+### Result retention
+
+Results live under `query/`, keyed by job id, and stay reachable for **30 days**.
+After that `results.php?job=<id>` shows an *expired* notice rather than a bare
+error: the job id embeds its own creation time (`date('Y-m-d_H-i-s')` plus 8 hex
+characters), so a link that outlived the window can be told apart from a mistyped
+one long after the files themselves are gone.
+
+The window and the sweep rules live in one place, `tools/cleanup_jobs.php`:
+
+| Location | What is swept |
+|---|---|
+| `query/` | whole job sets (`.fa` `.json` `.log` `.request.json` `.result`) past the window, judged on the newest file so a job is never half-deleted. Dot-files are never touched, which protects `.htaccess` and the `.worker_slot_N.lock` semaphore files |
+| `ext_tools/PRIDICT2/predictions/` | leftover `*.csv`. A healthy run deletes its own CSV as soon as the scores are parsed, since nothing reads it afterwards and each is ~1.5 MB; this is the backstop for a crashed run |
+
+`submit_design.php` runs the sweep on every submission, so an install with no
+scheduler still bounds its own disk use. For a predictable nightly sweep, add a
+cron entry:
+
+```cron
+17 3 * * * /usr/bin/php /var/www/propeg/tools/cleanup_jobs.php --quiet
+```
+
+Check first with `php tools/cleanup_jobs.php --dry-run`, which reports what it
+would remove and deletes nothing. `--days=N` overrides the window for a one-off
+run; to change it permanently, edit `PROPEG_JOB_RETENTION_DAYS` in
+`tools/cleanup_jobs.php` — `results.php` reads the same constant, so the notice
+the user sees can never disagree with what was actually deleted.
 
 ## Setup & Deployment
 

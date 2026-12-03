@@ -172,12 +172,10 @@ if (!$isWorker) {
     session_write_close();
 }
 
-// Opportunistic cleanup: drop job artifacts older than 24h so query/ doesn't grow.
-foreach (glob($query_dir . "/*") as $old) {
-    if (is_file($old) && (time() - filemtime($old)) > 86400) {
-        @unlink($old);
-    }
-}
+// No retention sweep here. submit_design.php runs it on every submission and
+// tools/cleanup_jobs.php is the scheduled entry point. The sweep that used to
+// sit on this line also fired when the worker was run by hand for debugging,
+// and deleted stored jobs out from under the session doing the debugging.
 
 // Create parameter file content
 $param_content = "Input_Sequence\t$inputSequence\n";
@@ -257,10 +255,99 @@ $results = parseResultHTML($result_html);
 // unlink($filename);
 // unlink($result_file);
 
-// Run PRIDICT2.0 if valid (>= 100bp on both sides of the edit)
+/**
+ * Translate PROpeg edit notation into the form PRIDICT2 accepts, and say
+ * whether PRIDICT can score it at all.
+ *
+ * PROpeg writes an absent allele as nothing -- "(CC/)" for a deletion,
+ * "(/CC)" for an insertion. PRIDICT writes it as "-" ("(CC/-)", "(-/CC)");
+ * its parser indexes edited_base[0] unguarded
+ * (ext_tools/PRIDICT2/pridict2_pegRNA_design.py:91), so an empty allele
+ * raises IndexError inside a child process that swallows it, and the run
+ * ends with exit code 0 and no output. Hence the translation below.
+ *
+ * The support rules mirror pridict2_pegRNA_design.py:77-152.
+ *
+ * @param  string $seq  the PROpeg notation, left(ref/alt)right
+ * @return array{sequence:string, supported:bool, reason:string}
+ */
+function pridictTranslateEdit($seq) {
+    $posOpen = strpos($seq, '(');
+    $posClose = strpos($seq, ')');
+    if ($posOpen === false || $posClose === false || $posClose < $posOpen) {
+        return ['sequence' => $seq, 'supported' => false,
+                'reason' => 'The edit could not be located in the sequence.'];
+    }
+
+    $left  = substr($seq, 0, $posOpen);
+    $right = substr($seq, $posClose + 1);
+    $inner = substr($seq, $posOpen + 1, $posClose - $posOpen - 1);
+    if (strpos($inner, '/') === false) {
+        return ['sequence' => $seq, 'supported' => false,
+                'reason' => 'The edit is not in the expected ref/alt form.'];
+    }
+    list($ref, $alt) = explode('/', $inner, 2);
+    $ref = strtoupper(trim($ref));
+    $alt = strtoupper(trim($alt));
+    $lenRef = strlen($ref);
+    $lenAlt = strlen($alt);
+
+    // pridict2_pegRNA_design.py:33 -- length_limit
+    $limit = 40;
+
+    if ($lenRef === 0 && $lenAlt === 0) {
+        return ['sequence' => $seq, 'supported' => false,
+                'reason' => 'The edit is empty.'];
+    }
+
+    if ($lenAlt === 0) {                       // deletion
+        if ($lenRef > $limit) {
+            return ['sequence' => $seq, 'supported' => false,
+                    'reason' => "PRIDICT2 scores deletions up to {$limit} bp; this one removes {$lenRef} bp."];
+        }
+        return ['sequence' => $left . "({$ref}/-)" . $right, 'supported' => true, 'reason' => ""];
+    }
+
+    if ($lenRef === 0) {                       // insertion
+        if ($lenAlt > $limit) {
+            return ['sequence' => $seq, 'supported' => false,
+                    'reason' => "PRIDICT2 scores insertions up to {$limit} bp; this one adds {$lenAlt} bp."];
+        }
+        return ['sequence' => $left . "(-/{$alt})" . $right, 'supported' => true, 'reason' => ""];
+    }
+
+    // pridict2_pegRNA_design.py:91-99 -- unchanged bases must sit outside
+    // the brackets. detectMutation() trims the shared prefix and suffix, so
+    // this only fires on hand-written notation.
+    if ($ref[0] === $alt[0] || $ref[$lenRef - 1] === $alt[$lenAlt - 1]) {
+        return ['sequence' => $seq, 'supported' => false,
+                'reason' => 'PRIDICT2 needs the unchanged bases outside the brackets.'];
+    }
+
+    if ($lenRef !== $lenAlt) {                 // pridict...py:144-147
+        return ['sequence' => $seq, 'supported' => false,
+                'reason' => "PRIDICT2 scores substitutions, insertions and deletions, but not an "
+                                . "unequal-length replacement ({$lenRef} nt to {$lenAlt} nt). This target combines a "
+                                . "substitution and a deletion in one pegRNA, which the model was not trained on, "
+                                . "so no efficiency score is available. The designs below are unaffected."];
+    }
+
+    if ($lenRef > $limit) {
+        return ['sequence' => $seq, 'supported' => false,
+                'reason' => "PRIDICT2 scores replacements up to {$limit} bp; this one is {$lenRef} bp."];
+    }
+
+    return ['sequence' => $seq, 'supported' => true, 'reason' => ""];
+}
+
+// Run PRIDICT2.0 if valid (>= 99bp on both sides of the edit; the model
+// itself requires >= 99 at pridict2_pegRNA_design.py:530, despite its
+// message saying 100bp)
 $posOpen = strpos($inputSequence, '(');
 $posClose = strpos($inputSequence, ')');
 $pridictDict = [];
+$pridictNote = '';          // why no score, shown to the user when set
+$pridictLog  = '';          // full subprocess output, kept for diagnosis
 
 error_log("PRIDICT DEBUG: posOpen=$posOpen, posClose=$posClose");
 
@@ -270,10 +357,16 @@ if ($posOpen !== false && $posClose !== false) {
     
     error_log("PRIDICT DEBUG: leftFlank=$leftFlankLen, rightFlank=$rightFlankLen");
     
-    if ($leftFlankLen >= 99 && $rightFlankLen >= 99) {
+    $editCheck = pridictTranslateEdit($inputSequence);
+
+    if (!$editCheck['supported']) {
+        $pridictNote = $editCheck['reason'];
+        error_log("PRIDICT DEBUG: SKIPPED - " . $pridictNote);
+    } elseif ($leftFlankLen >= 99 && $rightFlankLen >= 99) {
+        $pridictSequence = $editCheck['sequence'];
         $seqName = "seq_" . time() . "_" . rand(100, 999);
         $pythonExe = PHP_OS_FAMILY === 'Windows'
-            ? __DIR__ . '/ext_tools/PRIDICT2/venv/Scripts/python.exe'
+            ? __DIR__ . '/ext_tools/PRIDICT2/venv-win/Scripts/python.exe'
             : __DIR__ . '/ext_tools/PRIDICT2/venv/bin/python3';
         $pridictScript = __DIR__ . '/ext_tools/PRIDICT2/pridict2_pegRNA_design.py';
         $pridictDir = __DIR__ . '/ext_tools/PRIDICT2';
@@ -281,7 +374,7 @@ if ($posOpen !== false && $posClose !== false) {
         error_log("PRIDICT DEBUG: pythonExe exists=" . (file_exists($pythonExe) ? 'YES' : 'NO'));
         error_log("PRIDICT DEBUG: script exists=" . (file_exists($pridictScript) ? 'YES' : 'NO'));
         
-        $cmd = "cd " . escapeshellarg($pridictDir) . " && " . escapeshellarg($pythonExe) . " " . escapeshellarg($pridictScript) . " single --sequence-name " . escapeshellarg($seqName) . " --sequence " . escapeshellarg($inputSequence) . " 2>&1";
+        $cmd = "cd " . escapeshellarg($pridictDir) . " && " . escapeshellarg($pythonExe) . " " . escapeshellarg($pridictScript) . " single --sequence-name " . escapeshellarg($seqName) . " --sequence " . escapeshellarg($pridictSequence) . " 2>&1";
         
         error_log("PRIDICT DEBUG: cmd=$cmd");
         
@@ -293,7 +386,8 @@ if ($posOpen !== false && $posClose !== false) {
         exec($cmd, $pridictOutput, $pridictRet);
         
         error_log("PRIDICT DEBUG: exec returned code=$pridictRet");
-        error_log("PRIDICT DEBUG: exec output=" . implode("\n", array_slice($pridictOutput, -5)));
+        $pridictLog = implode("\n", $pridictOutput);
+        error_log("PRIDICT DEBUG: exec output=" . $pridictLog);
         
         $csvFile = $pridictDir . "/predictions/" . $seqName . "_pegRNA_Pridict_full.csv";
         error_log("PRIDICT DEBUG: csvFile=$csvFile, exists=" . (file_exists($csvFile) ? 'YES' : 'NO'));
@@ -320,12 +414,44 @@ if ($posOpen !== false && $posClose !== false) {
                 }
                 fclose($handle);
             }
+            // The scores are in $pridictDict now and go into the job record;
+            // nothing reads this CSV again. Each one is ~1.5 MB, so keeping
+            // them is what makes predictions/ grow without bound.
+            // tools/cleanup_jobs.php sweeps any left by a crashed run.
+            @unlink($csvFile);
         }
     } else {
+        $pridictNote = "Efficiency prediction needs at least 99 bp on both sides of the edit; "
+                     . "this target has {$leftFlankLen} bp upstream and {$rightFlankLen} bp downstream.";
         error_log("PRIDICT DEBUG: SKIPPED - flanking too short");
     }
 } else {
+    $pridictNote = "The edit could not be located in the sequence, so no efficiency score was computed.";
     error_log("PRIDICT DEBUG: SKIPPED - no parentheses found in sequence");
+}
+
+// PRIDICT ran but produced nothing: it exits 0 even when it fails, because the
+// exception is swallowed in a child process (pridict2_pegRNA_design.py:973-981).
+// Surface its own last line rather than leaving the column silently absent.
+if ($pridictNote === '' && empty($pridictDict)) {
+    // PRIDICT prints "-- Exception occured --" then the message, and keeps
+    // printing progress afterwards, so the last line is never the error.
+    $detail = '';
+    $logLines = preg_split("/\\r?\\n/", $pridictLog);
+    foreach ($logLines as $i => $line) {
+        if (strpos($line, "Exception occured") !== false) {
+            for ($j = $i + 1; $j < count($logLines); $j++) {
+                if (trim($logLines[$j]) !== "") { $detail = trim($logLines[$j]); break 2; }
+            }
+        }
+    }
+    if ($detail === '') {
+        foreach (array_reverse($logLines) as $line) {
+            if (trim($line) !== "") { $detail = trim($line); break; }
+        }
+    }
+    $pridictNote = "No efficiency score was produced for this target."
+                 . ($detail !== "" ? " PRIDICT2 reported: {$detail}" : "");
 }
 
 // Prepare response data
@@ -334,6 +460,8 @@ $responseData = [
     'html' => $result_html,
     'results' => $results,
     'pridictDict' => $pridictDict,
+    'pridictNote' => $pridictNote,
+    'pridictLog' => $pridictLog,
     'inputSequence' => $inputSequence
 ];
 

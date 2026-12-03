@@ -1023,19 +1023,14 @@ def render_program_table(
         if nick is None:
             continue
         sign = "+" if nick.distance >= 0 else ""
-        note = " (edit-specific; edit in PAM-proximal seed)" if nick.edit_specific else ""
-        risk = (
-            ' <span style="color:#B22222">&#9888; below your minimum'
-            ' nick-to-nick distance &mdash; elevated indel risk</span>'
-        ) if nick.elevated_indel_risk else ""
+        note = " (edit-specific)" if nick.edit_specific else ""
         buf.write("  <tr>\n")
         buf.write(f'    <th align="left"><span style="color:#006400">{nick.kind} nicking sgRNA:</th>\n')
         buf.write(f'    <td><span style="color:#006400">{nick.spacer}<span style="background-color:#FFD9A0">{nick.pam}</span></td>\n')
         buf.write(
             f'	<td><span style="color:#006400"'
             f' data-nick-distance="{nick.distance}"'
-            f' data-nick-risk="{1 if nick.elevated_indel_risk else 0}"'
-            f'>{sign}{nick.distance} nt from nick{note}{risk}</td>\n'
+            f'>{sign}{nick.distance} nt from nick{note}</td>\n'
         )
         buf.write(f'	<td><span style="color:#006400">{_format_gc_pct(nick.gc_pct)}% GC</td>\n')
         buf.write('	<td></td>\n')

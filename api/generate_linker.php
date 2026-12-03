@@ -30,19 +30,21 @@ $mod_scaffold = strtoupper(preg_replace('/[^ACGTU]/i', '', $input['modified_scaf
 $rt = strtoupper(preg_replace('/[^ACGTU]/i', '', $input['rt']));
 $pbs = strtoupper(preg_replace('/[^ACGTU]/i', '', $input['pbs']));
 
-// Reverse complement helper
-function revCom($seq) {
-    return strtr(strrev($seq), 'ACGTUacgtu', 'TGCAAtgcaa');
-}
-
-// Prepare sequences for pegLIT.
-// pegLIT expects the spacer in 5'->3' pegRNA orientation (RC of the on-target),
-// and likewise wants RC'd RT and PBS subsequences.
-$spacer_for_peglit = revCom($spacer);
-
-// RT and PBS
-$rt_for_peglit = revCom($rt);
-$pbs_for_peglit = revCom($pbs);
+// pegLIT takes the pegRNA exactly as it is synthesised: its README documents
+// every subsequence as 5'-to-3', and peglit/optimize.py folds
+// spacer + scaffold + template + PBS + linker + motif as one molecule.
+//
+// peg_core.py already emits all three in that frame -- PbsEntry.sequence_rc
+// and RtEntry.sequence_rc are the reverse complements of the genomic regions,
+// and the spacer is the protospacer read along its own strand. results.php
+// concatenates them in this same order for the "Full Sequence" display.
+//
+// An earlier version reverse-complemented the spacer, RT and PBS here, which
+// handed pegLIT a chimera (RC'd extension welded to a non-RC'd scaffold and
+// motif) and optimised the linker against a molecule that does not exist.
+$spacer_for_peglit = $spacer;
+$rt_for_peglit = $rt;
+$pbs_for_peglit = $pbs;
 
 // Prepare payload for Flask server
 $flask_url = "http://127.0.0.1:5013/api/compute_linker";
