@@ -25,6 +25,7 @@
                     <li>Generates plant-optimized pegRNA candidates from a wildtype-vs-edited sequence pair.</li>
                     <li>Ranks candidates against PAM, GC, T<sub>m</sub>, and PE-window constraints in one pass.</li>
                     <li>Predicts in-vivo editing efficiency.</li>
+                    <li>Screens a reference genome for potential off-target sites, with CFD and MIT specificity scores.</li>
                     <li>Computes optimal nucleotide linkers for engineered designs.</li>
                     <li>Renders secondary-structure views for every variant in the browser.</li>
                 </ul>
@@ -63,6 +64,15 @@
                     The pegRNA design approach implements the method of
                     <a href="https://doi.org/10.1038/s41587-021-00868-w" target="_blank">Lin
                         <em>et al.</em>, <em>Nature Biotechnology</em> <strong>39</strong>, 923&ndash;927 (2021)</a>.
+                    Off-target screening runs
+                    <a href="https://doi.org/10.1093/bioinformatics/btu048" target="_blank">Cas-OFFinder &mdash; Bae
+                        <em>et al.</em>, <em>Bioinformatics</em> <strong>30</strong>, 1473&ndash;1475 (2014)</a>
+                    (BSD 3-Clause), and scores its hits with the CFD model of
+                    <a href="https://doi.org/10.1038/nbt.3437" target="_blank">Doench
+                        <em>et al.</em>, <em>Nature Biotechnology</em> <strong>34</strong>, 184&ndash;191 (2016)</a>
+                    and the specificity score of
+                    <a href="https://doi.org/10.1038/nbt.2647" target="_blank">Hsu
+                        <em>et al.</em>, <em>Nature Biotechnology</em> <strong>31</strong>, 827&ndash;832 (2013)</a>.
                 </p>
             </div>
         </div>

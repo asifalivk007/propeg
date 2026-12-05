@@ -7,6 +7,9 @@
 // Start session to retrieve results
 session_start();
 
+// The reference assemblies offered for the off-target search.
+require_once __DIR__ . '/data/genomes.php';
+
 /**
  * Parse mutation info from input sequence format: left(ref/alt)right
  */
@@ -369,6 +372,7 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
     <script src="js/pegrna-visualization.min.js?v=<?php echo $vizVer('js/pegrna-visualization.min.js'); ?>"></script>
     <script src="js/gpegrna-visualization.min.js?v=<?php echo $vizVer('js/gpegrna-visualization.min.js'); ?>"></script>
     <script src="js/gepegrna-visualization.min.js?v=<?php echo $vizVer('js/gepegrna-visualization.min.js'); ?>"></script>
+    <script src="js/offtarget.js?v=<?php echo $vizVer('js/offtarget.js'); ?>"></script>
     <style>
         .results-page {
             max-width: 1200px;
@@ -674,6 +678,28 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
             color: #92400e;
         }
 
+        /* How a score ranks against PRIDICT's own diverse edit library. Muted:
+           the score is the headline, this is the context for reading it. */
+        .pegrna-results-content .pridict-percentile {
+            color: #64748b;
+            font-size: 0.85em;
+            font-weight: 400;
+        }
+
+        /* Why a column reads "n/a". Printed once under the table it applies
+           to -- a dash repeated down a column is what reads as a broken
+           feature, so the reason is given where the column is. */
+        .pridict-cell-note {
+            margin: 6px 0 18px;
+            padding: 8px 12px;
+            border-left: 3px solid #b45309;
+            background: #fffbeb;
+            color: #7c2d12;
+            font-size: 0.85rem;
+            line-height: 1.45;
+            border-radius: 3px;
+        }
+
         .pegrna-results-content .recommendation-row td:first-child {
             color: #b91c1c !important;
             font-weight: bold;
@@ -744,6 +770,122 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
             }
         }
 
+        /* ---- Off-target screening ---------------------------------------
+           Lives inside #printable-results so the print view and the CSV
+           export, both of which scrape that container, pick the tables up
+           without either of them learning about this feature. Only the
+           controls are hidden on print: a Run button on paper is noise. */
+        .offtarget-card {
+            margin: 28px 0 0;
+            padding: 18px 20px;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            background: #fff;
+        }
+
+        .offtarget-card h3 {
+            margin: 0 0 6px;
+            font-size: 1.05rem;
+            color: var(--primary-color, #034078);
+        }
+
+        .offtarget-card .offtarget-intro {
+            margin: 0 0 14px;
+            font-size: 0.9rem;
+            color: #475569;
+            line-height: 1.5;
+        }
+
+        .offtarget-controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+
+        .offtarget-controls select {
+            padding: 7px 10px;
+            border: 1px solid #cbd5e1;
+            border-radius: 5px;
+            font-size: 0.92rem;
+            min-width: 240px;
+        }
+
+        .offtarget-status {
+            font-size: 0.9rem;
+            color: #475569;
+            margin-bottom: 10px;
+            min-height: 1.2em;
+        }
+
+        .offtarget-status.error {
+            color: #b91c1c;
+        }
+
+        .offtarget-guide {
+            margin-top: 18px;
+        }
+
+        .offtarget-guide h4 {
+            margin: 0 0 6px;
+            font-size: 0.95rem;
+            color: #0f172a;
+        }
+
+        .offtarget-guide .offtarget-uses {
+            font-weight: 400;
+            color: #64748b;
+        }
+
+        .offtarget-card table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.85rem;
+            margin-top: 6px;
+        }
+
+        .offtarget-card th,
+        .offtarget-card td {
+            border: 1px solid #e2e8f0;
+            padding: 5px 8px;
+            text-align: left;
+        }
+
+        .offtarget-card th {
+            background: #f8fafc;
+            font-weight: 600;
+        }
+
+        .offtarget-card .ot-seq {
+            font-family: 'Courier New', monospace;
+            letter-spacing: 0.5px;
+            white-space: nowrap;
+        }
+
+        /* A base that differs from the spacer. Colour alone would be lost in
+           the CSV and in a monochrome print, so the mismatch positions are
+           also given their own column. */
+        .offtarget-card .ot-mm {
+            color: #b91c1c;
+            font-weight: 700;
+        }
+
+        .offtarget-card .ot-pam {
+            color: #15803d;
+        }
+
+        .offtarget-card .ot-perfect td {
+            background: #fefce8;
+        }
+
+        .offtarget-note {
+            margin: 12px 0 0;
+            font-size: 0.82rem;
+            color: #64748b;
+            line-height: 1.5;
+        }
+
         @media print {
             body * {
                 visibility: hidden;
@@ -764,6 +906,7 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
             .results-header,
             .mutation-card,
             .actions-bar,
+            .offtarget-controls,
             .back-btn,
             header,
             footer,
@@ -879,6 +1022,46 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
                         echo '<p>No results available.</p>';
                     }
                     ?>
+
+                    <?php
+                    // Off-target screening. Only offered for a stored job: the
+                    // worker reads the design back out of query/<job>.json, so
+                    // the legacy session hand-off below has nothing to screen.
+                    $otJobId = $job_id ?? '';
+                    if ($results && $otJobId !== ''):
+                        $otGenomes = propegGenomesForGroup('plants', __DIR__);
+                    ?>
+                    <section class="offtarget-card" id="offtarget-card" data-job="<?php echo htmlspecialchars($otJobId); ?>">
+                        <h3><i class="fas fa-crosshairs"></i> Off-target screening (genome-wide)</h3>
+                        <p class="offtarget-intro">
+                            Searches a reference assembly for sites resembling the pegRNA spacer and each
+                            PE3/PE3b nicking sgRNA above, using Cas-OFFinder, and scores every hit with the
+                            CFD and MIT specificity models. Productive prime editing also needs the PBS to
+                            anneal at the nicked site, so these sites are an upper bound on risk rather
+                            than predicted edits.
+                        </p>
+                        <div class="offtarget-controls">
+                            <select id="offtarget-genome" aria-label="Reference genome">
+                                <?php foreach ($otGenomes as $acc => $g): ?>
+                                    <option value="<?php echo htmlspecialchars($acc); ?>"
+                                            data-wait="<?php echo htmlspecialchars(propegGenomeWaitHint($g)); ?>"
+                                            data-timeout="<?php echo (int) propegGenomeTimeoutSeconds($g); ?>"
+                                            <?php echo $g['available'] ? '' : 'disabled'; ?>>
+                                        <?php
+                                        echo htmlspecialchars($g['common'] . ' — ' . $g['species']);
+                                        echo $g['available'] ? '' : ' (not installed on this server)';
+                                        ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <button type="button" class="btn secondary" id="offtarget-run">
+                                <i class="fas fa-search"></i> Run off-target search
+                            </button>
+                        </div>
+                        <p class="offtarget-status" id="offtarget-status"></p>
+                        <div id="offtarget-results"></div>
+                    </section>
+                    <?php endif; ?>
                 </div>
 
                 <div class="actions-bar">

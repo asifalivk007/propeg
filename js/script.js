@@ -1000,47 +1000,84 @@ window.showCustomTooltip = function(element, text) {
  */
 window.injectPridictScoresDOM = function(containerElement, programs, pridictDict) {
     if (!programs || !pridictDict || Object.keys(pridictDict).length === 0) return;
-    
+
+    // PRIDICT2.0's own input ranges. A design outside any of them gets no
+    // score, and the user is told which one it fell outside rather than being
+    // shown a bare dash after a multi-minute run.
+    const PRIDICT_SPACER_LEN = 20;
+    const PRIDICT_PBS_MIN = 7;
+    const PRIDICT_PBS_MAX = 16;
+
+    // A dictionary entry is [score, percentile]; jobs stored before the
+    // percentile was kept hold a bare number. Both are read so a result from
+    // either era renders.
+    function unpack(entry) {
+        if (entry === undefined || entry === null) return undefined;
+        if (Array.isArray(entry)) {
+            return { score: entry[0], percentile: entry[1] };
+        }
+        return { score: entry, percentile: null };
+    }
+
     // Helper: fuzzy match a PROpeg spacer against PRIDICT keys to handle 1-char offset
     function findExactScore(pegSpacer, pegPbs, pegRt) {
         if (!pegSpacer || !pegPbs || !pegRt) return undefined;
         let suffix = pegSpacer.substring(1).toUpperCase();
         let prefix = pegSpacer.substring(0, pegSpacer.length - 1).toUpperCase();
         let targetSuffix = "_" + pegPbs.toUpperCase() + "_" + pegRt.toUpperCase();
-        
+
         // Exact match first
         let exactKey = pegSpacer.toUpperCase() + targetSuffix;
-        if (pridictDict[exactKey] !== undefined) return pridictDict[exactKey];
-        
+        if (pridictDict[exactKey] !== undefined) return unpack(pridictDict[exactKey]);
+
         // Fuzzy match spacer
         for (let key in pridictDict) {
             if (key.endsWith(targetSuffix)) {
                 let dictSpacer = key.split("_")[0];
-                if (dictSpacer.substring(1) === suffix || 
+                if (dictSpacer.substring(1) === suffix ||
                     dictSpacer.substring(0, dictSpacer.length - 1) === prefix) {
-                    return pridictDict[key];
+                    return unpack(pridictDict[key]);
                 }
             }
         }
         return undefined;
     }
-    
+
+    /** Why this program has no score, in the user's terms. */
+    function missingScoreReason(prog, pbsSeq) {
+        if (!prog.spacer || prog.spacer.length !== PRIDICT_SPACER_LEN) {
+            return 'PRIDICT2.0 scores ' + PRIDICT_SPACER_LEN + ' nt spacers only, and this design uses '
+                + (prog.spacer ? prog.spacer.length : 0) + ' nt.';
+        }
+        if (!pbsSeq) {
+            return 'Scores are shown against the PBS marked \u201cSuggested\u201d, and no PBS is marked here. '
+                + 'Turn the Tm model on to have one chosen.';
+        }
+        if (pbsSeq.length < PRIDICT_PBS_MIN || pbsSeq.length > PRIDICT_PBS_MAX) {
+            return 'PRIDICT2.0 scores PBS lengths of ' + PRIDICT_PBS_MIN + '\u2013' + PRIDICT_PBS_MAX
+                + ' nt, and the Suggested PBS here is ' + pbsSeq.length + ' nt.';
+        }
+        return 'PRIDICT2.0 did not score this spacer, PBS and RT combination. It covers RT extensions of '
+            + '3\u201321 nt with the edit within 25 nt of the PAM.';
+    }
+
     let tables = containerElement.querySelectorAll('table');
-    
+
     tables.forEach((table, index) => {
         let prog = programs[index];
         if (!prog || !prog.spacer) return;
-        
+
         // Find recommended PBS sequence for this program
         let recPbs = prog.pbs ? prog.pbs.find(p => p.recommended) : null;
         let pbsSeq = recPbs ? recPbs.sequence : "";
-        
+
         let isRTSection = false;
         let rows = table.querySelectorAll('tr');
-        
+        let missing = 0;
+
         rows.forEach(row => {
             let text = row.textContent.trim();
-            
+
             // Detect the RT template section header
             if (text.includes('RT template')) {
                 isRTSection = true;
@@ -1048,49 +1085,66 @@ window.injectPridictScoresDOM = function(containerElement, programs, pridictDict
                 let newTd = document.createElement('td');
                 newTd.innerHTML = '<span style="color:blue"><strong>Efficiency Score</strong></span>' +
                     '<span style="position: relative; display: inline-block; margin-left: 5px;">' +
-                    '<i class="fas fa-question-circle" onclick="window.showCustomTooltip(this, \'Predicted using PRIDICT2.0 (HEK293T baseline)\')" style="color: var(--primary-color, #034078); cursor: pointer; font-size: 0.9em;"></i>' +
+                    '<i class="fas fa-question-circle" onclick="window.showCustomTooltip(this, \'Predicted using PRIDICT2.0 (HEK293T baseline). The percentile ranks this score against the PRIDICT diverse edit library.\')" style="color: var(--primary-color, #034078); cursor: pointer; font-size: 0.9em;"></i>' +
                     '</span>';
                 row.appendChild(newTd);
                 return;
             }
-            
+
             // Stop at Primers section
             if (text.includes('Primer')) {
                 isRTSection = false;
                 return;
             }
-            
+
             // For data rows in the RT section
             if (isRTSection) {
                 let cells = row.querySelectorAll('td');
                 if (cells.length < 4) return;
-                
+
                 let seqText = cells[1] ? cells[1].textContent.trim() : "";
                 if (!seqText || !/^[ACGTUacgtu]+$/i.test(seqText)) return;
-                
+
                 let rtSeq = seqText;
-                let score = findExactScore(prog.spacer, pbsSeq, rtSeq);
-                
+                let hit = findExactScore(prog.spacer, pbsSeq, rtSeq);
+
                 let firstCellText = cells[0] ? cells[0].textContent.trim() : "";
-                let isRec = firstCellText.includes('Recommended');
-                
+                // The engine labels the top pick "Suggested"; "Recommended"
+                // was the wording of an earlier release and is kept here only
+                // so an older stored result still highlights its own pick.
+                let isRec = firstCellText.includes('Suggested') || firstCellText.includes('Recommended');
+
                 // Put score in cells[3] (first empty column after Length). Marked with its
                 // own class so the recommendation-row red highlight (applied to every <td>
                 // in that row) doesn't bleed into the efficiency score.
                 if (cells[3]) {
                     cells[3].classList.add('pridict-score-cell');
-                    if (score !== undefined) {
+                    if (hit !== undefined) {
+                        let pct = (hit.percentile === null || hit.percentile === undefined)
+                            ? '' : ' <span class="pridict-percentile">(' + hit.percentile + 'th pct)</span>';
                         if (isRec) {
-                            cells[3].innerHTML = `<strong style="color:var(--primary-color); font-size:1.1em;">${score}%</strong>`;
+                            cells[3].innerHTML = `<strong style="color:var(--primary-color); font-size:1.1em;">${hit.score}%</strong>` + pct;
                         } else {
-                            cells[3].innerHTML = `${score}%`;
+                            cells[3].innerHTML = `${hit.score}%` + pct;
                         }
                     } else {
-                        cells[3].innerHTML = '-';
+                        missing++;
+                        cells[3].innerHTML = 'n/a';
                     }
                 }
             }
         });
+
+        // One explanation per table, not one per row: a dash repeated down a
+        // column is the thing that reads as a broken feature.
+        if (missing > 0) {
+            let note = document.createElement('p');
+            note.className = 'pridict-cell-note';
+            note.textContent = 'No efficiency score (n/a): ' + missingScoreReason(prog, pbsSeq);
+            if (table.parentNode) {
+                table.parentNode.insertBefore(note, table.nextSibling);
+            }
+        }
     });
 };
 

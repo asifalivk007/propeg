@@ -18,6 +18,7 @@ One target per run. The design engine is pure Python; the ML and linker tools ru
 ### 🤖 Integrated prediction and optimisation
 - **PRIDICT2.0 scoring** — reports the deep-learning `deep_HEK` editing-efficiency score per candidate. Requires **≥99 bp of flanking sequence on both sides** of the edit; shorter targets are designed without scores.
 - **pegLIT linker optimisation** — runs simulated annealing over RNA folds to pick a linker that keeps the tevopreQ₁ motif from base-pairing with the rest of the guide. Served by a local Flask/gunicorn process.
+- **Genome-wide off-target screening** — searches a reference assembly with Cas-OFFinder for sites resembling the pegRNA spacer and each PE3/PE3b nicking sgRNA, and scores every hit with the CFD and MIT specificity models. Run on request from the results page; see [Off-target screening](#off-target-screening).
 
 ### 🔬 Secondary-structure visualisation
 - **Per-architecture diagrams** — React-rendered schematics for pegRNA, g-pegRNA, epegRNA and g-epegRNA, drawn from the actual designed sequence rather than a template.
@@ -51,10 +52,16 @@ propeg/
 ├── ext_tools/                       # Third-party ML integrations
 │   ├── PRIDICT2/                    # PRIDICT2.0 deep-learning efficiency predictor
 │   └── peglit/                      # pegLIT linker optimization (simulated annealing)
+├── offtarget_worker.php             # CLI job worker for the genome-wide off-target search
+├── genomes/                         # Reference assemblies (gitignored; see fetch_genome.sh)
+├── data/                            # Static tables read by PHP
+│   └── genomes.php                  # Registry of the assemblies offered for off-target search
 ├── api/                             # Internal micro-service endpoints
-│   └── generate_linker.php          # Linker computation API (calls the pegLIT server)
+│   ├── generate_linker.php          # Linker computation API (calls the pegLIT server)
+│   └── offtarget.php                # Queue/poll endpoint for the off-target search
 ├── js/                              # Client-side logic and visualization bundles
 │   ├── script.js                    # Main UI logic (async submit + poll)
+│   ├── offtarget.js                 # Off-target panel on the results page
 │   ├── pegrna-visualization.min.js  # React 18 IIFE – pegRNA structure schematic
 │   ├── gpegrna-visualization.min.js # React 18 IIFE – g-pegRNA structure schematic
 │   └── gepegrna-visualization.min.js# React 18 IIFE – g-epegRNA / epegRNA structure schematic
@@ -63,7 +70,11 @@ propeg/
 ├── css/                             # Responsive styling and animations
 ├── deploy/                          # Server deployment scripts and service files
 ├── tools/                           # Operator scripts (CLI only, denied over HTTP)
-│   └── cleanup_jobs.php             # Retention sweep for query/ and PRIDICT2 CSVs
+│   ├── cleanup_jobs.php             # Retention sweep for query/ and PRIDICT2 CSVs
+│   ├── spawn.php                    # Shared helper for launching detached CLI workers
+│   ├── fetch_genome.sh              # Installs a reference assembly under genomes/
+│   ├── offtarget_score.py           # CFD and MIT scoring of Cas-OFFinder hits
+│   └── offtarget_data/              # Published CFD weight tables, with provenance
 └── img/                             # UI assets and institutional logos
 ```
 
@@ -87,7 +98,7 @@ The window and the sweep rules live in one place, `tools/cleanup_jobs.php`:
 
 | Location | What is swept |
 |---|---|
-| `query/` | whole job sets (`.fa` `.json` `.log` `.request.json` `.result`) past the window, judged on the newest file so a job is never half-deleted. Dot-files are never touched, which protects `.htaccess` and the `.worker_slot_N.lock` semaphore files |
+| `query/` | whole job sets (`.fa` `.json` `.log` `.request.json` `.result`, and the `.offtarget.*` files when an off-target search was run) past the window, judged on the newest file so a job is never half-deleted. Grouping is by the job id before the first dot, so a new per-job artifact needs no new rule. Dot-files are never touched, which protects `.htaccess` and the `.worker_slot_N.lock` / `.offtarget_slot_N.lock` semaphore files |
 | `ext_tools/PRIDICT2/predictions/` | leftover `*.csv`. A healthy run deletes its own CSV as soon as the scores are parsed, since nothing reads it afterwards and each is ~1.5 MB; this is the backstop for a crashed run |
 
 `submit_design.php` runs the sweep on every submission, so an install with no
@@ -158,6 +169,78 @@ Sizing: `--workers` ≈ CPU cores (each linker job pins one core for minutes) an
 **Development (Windows):** run `deploy/run_linker_server.bat` (visible console) or `deploy/run_linker_server_background.vbs` (hidden). These use the Flask dev server — gunicorn is Unix-only.
 
 If you change the port, update **both** the server bind and `$flask_url` in `api/generate_linker.php`.
+
+### Off-target screening
+
+Offered as a panel at the foot of the results page: pick a reference assembly,
+and PROpeg searches it for sites resembling the pegRNA spacer and each PE3/PE3b
+nicking sgRNA in the design. It is deliberately **not** part of the design
+pipeline — a design takes seconds, a genome scan can take minutes — so it runs
+on request and the scored result is kept beside the design for as long as the
+design itself is kept.
+
+Two things have to be installed for the panel to do anything. Until they are,
+every assembly shows as *not installed on this server* and the button refuses
+to run, which is the intended failure: a missing genome is visible rather than
+silent.
+
+**1. Cas-OFFinder.** Needs an OpenCL device; on a headless VM that means a CPU
+runtime such as pocl.
+
+```bash
+sudo apt install pocl-opencl-icd            # Debian/Ubuntu: CPU OpenCL
+# then either
+conda install -c bioconda cas-offinder      # pulls pocl itself
+# or unzip the upstream release into ext_tools/cas-offinder/
+```
+
+PROpeg looks for the binary in this order: `$PROPEG_CASOFFINDER`, then
+`ext_tools/cas-offinder/cas-offinder`, then PATH and the usual `/usr/local/bin`
+and `/usr/bin`. `$PROPEG_CASOFFINDER` is the one to set when a copy is already
+installed elsewhere on the host for another tool. Device choice is automatic —
+GPU if the host offers one, otherwise CPU — and `$PROPEG_CASOFFINDER_DEVICE`
+(`G`, `C`, `A`, optionally with device ids) overrides it.
+
+Check what the binary can see, as the user PHP-FPM runs as:
+
+```bash
+cas-offinder        # prints its version and an "Available device list"
+```
+
+**2. At least one reference assembly**, under `genomes/<accession>/`:
+
+```bash
+tools/fetch_genome.sh GCA_001433935   https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/oryza_sativa/dna/Oryza_sativa.IRGSP-1.0.dna.toplevel.fa.gz
+```
+
+The script downloads, unpacks, converts to `.2bit` if UCSC's `faToTwoBit` is on
+PATH (a quarter of the size; Cas-OFFinder reads plain FASTA just as well), and
+writes a `SOURCE.md` recording the URL and SHA-256. Assemblies are **not** in
+the repository — one runs from tens of megabytes to several gigabytes, deploys
+are a `git pull`, and this repository is public.
+
+Which assemblies are offered is `data/genomes.php`, keyed by versioned INSDC
+accession so there is never a question of which rice or which wheat was
+searched. Add a row there, install the assembly, and it appears in the panel.
+
+**Serving rules.** `genomes/` must not be reachable over HTTP. Apache is
+covered by `genomes/.htaccess`; **Caddy ignores `.htaccess`**, so a Caddy host
+also needs `/genomes/*` and `*.2bit` in its deny matcher. The two have to be
+changed together.
+
+**Scoring.** Each hit gets a CFD score (Doench *et al.* 2016) and an MIT/Hsu
+score (Hsu *et al.* 2013); per guide, both are aggregated as
+`100 / (100 + Σ hit scores)`, which is what CRISPOR reports by default, so a
+PROpeg number is comparable with a CRISPOR one. Perfect matches are counted
+separately and left out of both sums — one of them is normally the intended
+target. CFD is withheld, rather than approximated, for anything other than a
+20 nt spacer with an NGG PAM, because its weight tables are not defined there.
+The weight tables and their provenance are in `tools/offtarget_data/`.
+
+Both models were calibrated for SpCas9 nuclease in human cells, and productive
+prime editing additionally requires the PBS to anneal at the nicked site, so
+the sites reported are an upper bound on risk rather than predicted edits. The
+results page says so to the user.
 
 ### Analytics (optional)
 The footer visitor globe reads credentials from `umami_config.php`, which is gitignored:

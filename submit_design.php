@@ -27,6 +27,11 @@ if (!is_dir($query_dir)) {
 require_once __DIR__ . '/tools/cleanup_jobs.php';
 propegSweepAll(__DIR__);
 
+// locatePhpCli() / spawnDetached() used to live at the foot of this file.
+// api/offtarget.php needs the same two, so they moved to tools/spawn.php
+// rather than being copied into a second caller.
+require_once __DIR__ . '/tools/spawn.php';
+
 $job_id = date('Y-m-d_H-i-s') . '_' . bin2hex(random_bytes(4));
 
 // Persist the exact POST params for the worker, and the initial status.
@@ -37,39 +42,10 @@ if (file_put_contents("$query_dir/$job_id.request.json", json_encode($_POST)) ==
 file_put_contents("$query_dir/$job_id.json", json_encode(['status' => 'queued']));
 
 // Spawn the detached worker.
-$php = locatePhpCli();
+$php = propegLocatePhpCli();
 $worker = escapeshellarg($php) . ' '
         . escapeshellarg(__DIR__ . '/process_pegrna.php') . ' '
         . escapeshellarg($job_id);
-spawnDetached($worker, "$query_dir/$job_id.log");
+propegSpawnDetached($worker, "$query_dir/$job_id.log");
 
 echo json_encode(['success' => true, 'job_id' => $job_id, 'status' => 'queued']);
-
-/** Locate a PHP CLI binary usable for the background worker. */
-function locatePhpCli() {
-    $cands = [];
-    if (defined('PHP_BINDIR') && PHP_BINDIR) {
-        $cands[] = PHP_BINDIR . (DIRECTORY_SEPARATOR === '\\' ? '\\php.exe' : '/php');
-    }
-    if (DIRECTORY_SEPARATOR === '\\') {
-        $cands[] = 'C:\\xampp\\php\\php.exe';
-    } else {
-        $cands[] = '/usr/bin/php';
-        $cands[] = '/usr/local/bin/php';
-    }
-    foreach ($cands as $c) {
-        if (@is_file($c)) { return $c; }
-    }
-    return 'php'; // fall back to PATH
-}
-
-/** Launch a command fully detached so the web request can return at once. */
-function spawnDetached($cmd, $logfile) {
-    if (DIRECTORY_SEPARATOR === '\\') {
-        // Windows (dev): start in a detached, hidden process.
-        pclose(popen('start /B "" ' . $cmd . ' > ' . escapeshellarg($logfile) . ' 2>&1', 'r'));
-    } else {
-        // Linux (prod): setsid so the child survives after PHP-FPM returns.
-        exec('setsid ' . $cmd . ' > ' . escapeshellarg($logfile) . ' 2>&1 &');
-    }
-}

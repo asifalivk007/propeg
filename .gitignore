@@ -47,3 +47,14 @@ ext_tools/peglit/venv-win/
 
 # Local copies of deployment files holding real host values (never publish)
 *.local
+
+# Reference assemblies for the off-target search. A single .2bit runs from
+# tens of megabytes (Arabidopsis) to several gigabytes (wheat), deploys are
+# a git pull, and this repository is public -- so they are fetched with
+# tools/fetch_genome.sh instead of committed. The deny rule is kept.
+genomes/*
+!genomes/.htaccess
+
+# Cas-OFFinder binary for the off-target search. Platform-specific and
+# released upstream as a prebuilt zip, so each host installs its own.
+ext_tools/cas-offinder/
