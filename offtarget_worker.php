@@ -223,19 +223,42 @@ $maxMismatches = $genome['approx_mb'] > 5000 ? 3 : 4;
  * same host -- without editing code. Otherwise a vendored copy under
  * ext_tools/cas-offinder/ is preferred over PATH, matching how the other
  * external tools in this project are kept.
+ *
+ * Bare 'cas-offinder' only resolves when the web server's own PATH holds it,
+ * and PHP-FPM runs with a minimal PATH that excludes the conda prefix a
+ * bioconda install lands in. The conventional conda locations are therefore
+ * tried by name as well; a per-user prefix is not searched, because executing
+ * whatever a home directory happens to contain is not the web server's
+ * business. Point PROPEG_CASOFFINDER at those, or link ext_tools/.
+ *
+ * $searched collects every path tried, for the log line that explains a
+ * failure to whoever installs this.
  */
-function otLocateCasOffinder(): ?string
+function otLocateCasOffinder(array &$searched = null): ?string
 {
+    $searched = [];
     $explicit = getenv('PROPEG_CASOFFINDER');
-    if ($explicit && @is_file($explicit)) {
-        return $explicit;
+    if ($explicit) {
+        $searched[] = $explicit . ' (PROPEG_CASOFFINDER)';
+        if (@is_file($explicit)) {
+            return $explicit;
+        }
     }
     $isWin = DIRECTORY_SEPARATOR === '\\';
     $vendored = __DIR__ . '/ext_tools/cas-offinder/cas-offinder' . ($isWin ? '.exe' : '');
-    $candidates = $isWin
-        ? [$vendored, 'cas-offinder.exe']
-        : [$vendored, '/usr/local/bin/cas-offinder', '/usr/bin/cas-offinder', 'cas-offinder'];
+    if ($isWin) {
+        $candidates = [$vendored, 'cas-offinder.exe'];
+    } else {
+        $candidates = [$vendored, '/usr/local/bin/cas-offinder', '/usr/bin/cas-offinder'];
+        $condaPrefix = getenv('CONDA_PREFIX');
+        if ($condaPrefix) {
+            $candidates[] = rtrim($condaPrefix, '/') . '/bin/cas-offinder';
+        }
+        $candidates[] = '/opt/conda/bin/cas-offinder';
+        $candidates[] = 'cas-offinder';
+    }
     foreach ($candidates as $c) {
+        $searched[] = $c;
         if (@is_file($c)) {
             return $c;
         }
@@ -247,6 +270,39 @@ function otLocateCasOffinder(): ?string
 }
 
 /**
+ * Make a conda-installed OpenCL runtime visible to the child process.
+ *
+ * `conda install pocl` writes its ICD to <prefix>/etc/OpenCL/vendors, and the
+ * loader only reads that directory when OCL_ICD_VENDORS says so -- which the
+ * activate script does and a web server does not. Without this, a perfectly
+ * good bioconda install of cas-offinder plus pocl reports no OpenCL device
+ * when run from PHP, and the cause is invisible.
+ *
+ * It is set only when the host has no ICD of its own, because the variable
+ * REPLACES the loader's default search path rather than adding to it: on a
+ * box where `apt install pocl-opencl-icd` has already put an ICD in
+ * /etc/OpenCL/vendors, pointing it at a conda prefix would hide the runtime
+ * that works. An operator who has set OCL_ICD_VENDORS keeps their value.
+ */
+function otPrepareOpenClEnv(string $binary): void
+{
+    if (DIRECTORY_SEPARATOR === '\\' || getenv('OCL_ICD_VENDORS')) {
+        return;
+    }
+    if (glob('/etc/OpenCL/vendors/*.icd')) {
+        return;                      // the system already offers a runtime
+    }
+    $real = @realpath($binary);
+    if ($real === false) {
+        return;
+    }
+    $vendors = dirname(dirname($real)) . '/etc/OpenCL/vendors';
+    if (glob($vendors . '/*.icd')) {
+        putenv('OCL_ICD_VENDORS=' . $vendors);
+    }
+}
+
+/**
  * Cas-OFFinder's own output when run with no arguments, or [] if that is not
  * what answered.
  *
@@ -255,11 +311,12 @@ function otLocateCasOffinder(): ?string
  * which contains the name and would read as success. The version banner is
  * the thing only the real binary prints.
  */
-function otCasOffinderBanner(string $binary): array
+function otCasOffinderBanner(string $binary, array &$raw = null): array
 {
     $out = [];
     $code = 0;
     @exec(escapeshellarg($binary) . ' 2>&1', $out, $code);
+    $raw = $out;
     foreach ($out as $line) {
         if (preg_match('/^\s*Cas-OFFinder\s+v/i', $line)) {
             return $out;
@@ -268,13 +325,40 @@ function otCasOffinderBanner(string $binary): array
     return [];
 }
 
-$binary = otLocateCasOffinder();
+$searched = [];
+$binary = otLocateCasOffinder($searched);
 if ($binary === null) {
+    // The page says only that it is missing: the paths of a public server are
+    // not a visitor's business. The detail goes to the error log, where the
+    // person who installed it will look.
+    error_log('PROpeg off-target: no cas-offinder binary. Tried ' . implode(', ', $searched)
+        . '. Set PROPEG_CASOFFINDER, or put the binary (or a wrapper script) at '
+        . __DIR__ . '/ext_tools/cas-offinder/cas-offinder'
+        . (DIRECTORY_SEPARATOR === '\\' ? '.exe' : ''));
     otFail('Cas-OFFinder is not installed on this server, so no genome search can be run.');
 }
 
-$device = otSelectDevice($binary);
+otPrepareOpenClEnv($binary);
+
+// Found is not the same as runnable. A wrapper script pointing at a binary
+// the web server may not read answers with a shell error, and calling that
+// "no OpenCL device" sends whoever installed it after the wrong problem.
+$rawBanner = [];
+$banner = otCasOffinderBanner($binary, $rawBanner);
+if ($banner === []) {
+    error_log('PROpeg off-target: ' . $binary . ' did not run. It printed: '
+        . ($rawBanner ? trim(implode(' | ', $rawBanner)) : '(nothing)')
+        . '. From a wrapper script this usually means the binary it points at'
+        . ' is not readable by the user the web server runs as.');
+    otFail('Cas-OFFinder is installed on this server but did not run.');
+}
+
+$device = otSelectDevice($banner);
 if ($device === null) {
+    error_log('PROpeg off-target: ' . $binary . ' lists no OpenCL device'
+        . ' (OCL_ICD_VENDORS=' . (getenv('OCL_ICD_VENDORS') ?: 'unset') . '). It printed: '
+        . trim(implode(' | ', $banner))
+        . '. Install an OpenCL runtime such as pocl-opencl-icd.');
     otFail('Cas-OFFinder found no OpenCL device on this server, so it cannot run.');
 }
 
@@ -285,20 +369,20 @@ if ($device === null) {
  * kind exists is a property of the host, not of PROpeg: a headless VM with
  * pocl installed offers only CPUs, a workstation offers its GPU, and a box
  * with a GPU driver but no CPU runtime offers only the GPU. Hard-coding 'C'
- * fails outright on that last one, so the device list the binary prints when
- * invoked with no arguments is read and the fastest available class chosen.
+ * fails outright on that last one, so the fastest class is picked out of the
+ * device list the binary prints when invoked with no arguments. The caller
+ * has already read that list, and passes it in.
  *
  * PROPEG_CASOFFINDER_DEVICE overrides it, for a host where the automatic
  * choice is wrong -- a shared GPU that should be left alone, say.
  */
-function otSelectDevice(string $binary): ?string
+function otSelectDevice(array $lines): ?string
 {
     $forced = strtoupper(trim((string) getenv('PROPEG_CASOFFINDER_DEVICE')));
     if ($forced !== '' && preg_match('/^[GCA][0-9,:]*$/', $forced)) {
         return $forced;
     }
 
-    $lines = otCasOffinderBanner($binary);
     $seen = [];
     foreach ($lines as $line) {
         if (preg_match('/^\s*Type:\s*(GPU|CPU|ACCELERATOR)/i', $line, $m)) {

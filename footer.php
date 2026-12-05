@@ -418,7 +418,13 @@
     </script>
 </footer>
 
-<script src="js/script.js?v=2.2.0"></script>
+<?php
+// Cache-bust by file mtime, the rule results.php already uses for its bundles,
+// so an edited script is re-fetched instead of a stale copy being served from
+// the browser cache. Falls back to the old constant if stat fails.
+$propegScriptVer = is_file(__DIR__ . '/js/script.js') ? filemtime(__DIR__ . '/js/script.js') : '2.2.0';
+?>
+<script src="js/script.js?v=<?php echo $propegScriptVer; ?>"></script>
 </body>
 
 </html>

@@ -680,12 +680,6 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
 
         /* How a score ranks against PRIDICT's own diverse edit library. Muted:
            the score is the headline, this is the context for reading it. */
-        .pegrna-results-content .pridict-percentile {
-            color: #64748b;
-            font-size: 0.85em;
-            font-weight: 400;
-        }
-
         /* Why a column reads "n/a". Printed once under the table it applies
            to -- a dash repeated down a column is what reads as a broken
            feature, so the reason is given where the column is. */

@@ -397,30 +397,21 @@ if ($posOpen !== false && $posClose !== false) {
                 $colPBS = array_search('PBSrevcomp', $header);
                 $colRT = array_search('RTrevcomp', $header);
                 $colHEK = array_search('PRIDICT2_0_editing_Score_deep_HEK', $header);
-                // PRIDICT also ranks each candidate against its own diverse
-                // library. The raw score alone gives no sense of whether 18%
-                // is poor or unusually good for this kind of edit, and the
-                // model has already computed the answer, so it is kept.
-                $colPct = array_search('HEK_percentile_to_librarydiverse', $header);
 
                 while (($data = fgetcsv($handle, 10000, ",")) !== FALSE) {
                     $spacer = strtoupper(trim($data[$colSpacer]));
                     $pbs = strtoupper(trim($data[$colPBS]));
                     $rt = strtoupper(trim($data[$colRT]));
                     $efficiency = round((float)$data[$colHEK], 1);
-                    $percentile = ($colPct !== false && isset($data[$colPct]) && $data[$colPct] !== '')
-                        ? round((float)$data[$colPct])
-                        : null;
 
                     $key = $spacer . "_" . $pbs . "_" . $rt;
 
-                    // Each entry is [score, percentile]. Jobs designed before
-                    // the percentile was kept hold a bare number instead, and
-                    // js/script.js reads both shapes, so results stored under
-                    // the old format keep rendering for the rest of their
-                    // retention window.
-                    if (!isset($pridictDict[$key]) || $efficiency > $pridictDict[$key][0]) {
-                        $pridictDict[$key] = [$efficiency, $percentile];
+                    // One number per design -- the predicted editing
+                    // efficiency, which is all the results table shows. Where
+                    // several PRIDICT rows collapse onto the same key, keep
+                    // the best of them.
+                    if (!isset($pridictDict[$key]) || $efficiency > $pridictDict[$key]) {
+                        $pridictDict[$key] = $efficiency;
                     }
                 }
                 fclose($handle);

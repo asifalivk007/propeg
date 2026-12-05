@@ -1008,15 +1008,15 @@ window.injectPridictScoresDOM = function(containerElement, programs, pridictDict
     const PRIDICT_PBS_MIN = 7;
     const PRIDICT_PBS_MAX = 16;
 
-    // A dictionary entry is [score, percentile]; jobs stored before the
-    // percentile was kept hold a bare number. Both are read so a result from
-    // either era renders.
+    // Only the predicted efficiency is shown. Jobs stored while the library
+    // percentile was also recorded hold [score, percentile], so read the first
+    // element of those; older and newer jobs hold the bare score.
     function unpack(entry) {
         if (entry === undefined || entry === null) return undefined;
         if (Array.isArray(entry)) {
-            return { score: entry[0], percentile: entry[1] };
+            return { score: entry[0] };
         }
-        return { score: entry, percentile: null };
+        return { score: entry };
     }
 
     // Helper: fuzzy match a PROpeg spacer against PRIDICT keys to handle 1-char offset
@@ -1085,7 +1085,7 @@ window.injectPridictScoresDOM = function(containerElement, programs, pridictDict
                 let newTd = document.createElement('td');
                 newTd.innerHTML = '<span style="color:blue"><strong>Efficiency Score</strong></span>' +
                     '<span style="position: relative; display: inline-block; margin-left: 5px;">' +
-                    '<i class="fas fa-question-circle" onclick="window.showCustomTooltip(this, \'Predicted using PRIDICT2.0 (HEK293T baseline). The percentile ranks this score against the PRIDICT diverse edit library.\')" style="color: var(--primary-color, #034078); cursor: pointer; font-size: 0.9em;"></i>' +
+                    '<i class="fas fa-question-circle" onclick="window.showCustomTooltip(this, \'Predicted using PRIDICT2.0 (HEK293T baseline).\')" style="color: var(--primary-color, #034078); cursor: pointer; font-size: 0.9em;"></i>' +
                     '</span>';
                 row.appendChild(newTd);
                 return;
@@ -1120,12 +1120,10 @@ window.injectPridictScoresDOM = function(containerElement, programs, pridictDict
                 if (cells[3]) {
                     cells[3].classList.add('pridict-score-cell');
                     if (hit !== undefined) {
-                        let pct = (hit.percentile === null || hit.percentile === undefined)
-                            ? '' : ' <span class="pridict-percentile">(' + hit.percentile + 'th pct)</span>';
                         if (isRec) {
-                            cells[3].innerHTML = `<strong style="color:var(--primary-color); font-size:1.1em;">${hit.score}%</strong>` + pct;
+                            cells[3].innerHTML = `<strong style="color:var(--primary-color); font-size:1.1em;">${hit.score}%</strong>`;
                         } else {
-                            cells[3].innerHTML = `${hit.score}%` + pct;
+                            cells[3].innerHTML = `${hit.score}%`;
                         }
                     } else {
                         missing++;

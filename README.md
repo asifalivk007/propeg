@@ -194,10 +194,9 @@ conda install -c bioconda cas-offinder      # pulls pocl itself
 # or unzip the upstream release into ext_tools/cas-offinder/
 ```
 
-PROpeg looks for the binary in this order: `$PROPEG_CASOFFINDER`, then
-`ext_tools/cas-offinder/cas-offinder`, then PATH and the usual `/usr/local/bin`
-and `/usr/bin`. `$PROPEG_CASOFFINDER` is the one to set when a copy is already
-installed elsewhere on the host for another tool. Device choice is automatic —
+PROpeg looks for the binary in this order: `$PROPEG_CASOFFINDER`,
+`ext_tools/cas-offinder/cas-offinder`, `/usr/local/bin`, `/usr/bin`,
+`$CONDA_PREFIX/bin`, `/opt/conda/bin`, then PATH. Device choice is automatic —
 GPU if the host offers one, otherwise CPU — and `$PROPEG_CASOFFINDER_DEVICE`
 (`G`, `C`, `A`, optionally with device ids) overrides it.
 
@@ -206,6 +205,64 @@ Check what the binary can see, as the user PHP-FPM runs as:
 ```bash
 cas-offinder        # prints its version and an "Available device list"
 ```
+
+**If `which cas-offinder` finds it but the panel still says it is not
+installed**, the web server cannot see it. A per-user conda prefix such as
+`~/miniconda3/bin` is the usual reason: it is on your login PATH and not on
+PHP-FPM's, and PROpeg deliberately does not go hunting through home
+directories for something to execute. The web server also has to be able to
+walk the whole path to the binary, and Ubuntu creates home directories mode
+750, so a copy under `~` is usually unreachable even once it is named.
+
+The tidiest answer is therefore to install the tool where the web server can
+already reach it, rather than wrapping one that lives in a home directory:
+
+```bash
+# recent conda refuses to run until the default channels' terms are accepted
+sudo conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/main
+sudo conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/r
+sudo conda create -y -p /opt/conda -c conda-forge -c bioconda cas-offinder pocl
+```
+
+`/opt/conda/bin` is in the search order above and is world-readable, so
+nothing further is needed — and on a host with no GPU the `pocl` in that line
+is what gives Cas-OFFinder a device at all.
+
+To keep a per-user install instead, add a wrapper. Mind that a wrapper at
+`ext_tools/cas-offinder/cas-offinder` comes **first** in the search order, so
+one left pointing at an unreachable binary shadows a perfectly good
+`/opt/conda` install: repoint it or delete it, do not leave it.
+Note that `sudo` applies to `tee`, not to a shell redirect — `sudo ... > file`
+runs the redirect as *you*, which is why it answers *Permission denied*:
+
+```bash
+sudo mkdir -p /var/www/propeg/ext_tools/cas-offinder
+sudo tee /var/www/propeg/ext_tools/cas-offinder/cas-offinder >/dev/null <<'EOF'
+#!/bin/sh
+exec /home/ubuntu/miniconda3/bin/cas-offinder "$@"
+EOF
+sudo chmod 755 /var/www/propeg/ext_tools/cas-offinder/cas-offinder
+sudo -u www-data /var/www/propeg/ext_tools/cas-offinder/cas-offinder | head
+```
+
+That last line is the test that matters: it has to print a version banner and
+a non-empty *Available device list*.
+
+**OpenCL.** `conda install pocl` writes its ICD to
+`<prefix>/etc/OpenCL/vendors`, which the loader reads only when
+`OCL_ICD_VENDORS` points there, so a conda runtime is invisible without it.
+PROpeg sets the variable itself when the binary it found sits in a conda
+prefix **and** `/etc/OpenCL/vendors` holds no ICD of its own: the variable
+replaces the loader's default search path rather than adding to it, so setting
+it on a host where `apt install pocl-opencl-icd` already works would hide the
+runtime that works. Add the same `export` line above the `exec` in a wrapper
+only under that same condition — an empty `/etc/OpenCL/vendors`. (There is no
+`pocl` executable to check for; it is a library. `ls /etc/OpenCL/vendors` is
+the test.)
+
+The panel's own message stays short on purpose. The paths PROpeg tried, and
+whatever Cas-OFFinder printed, go to `query/<job-id>.offtarget.log`, which is
+where to look first.
 
 **2. At least one reference assembly**, under `genomes/<accession>/`:
 
