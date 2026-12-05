@@ -1,0 +1,4 @@
+# Static tables read by PHP at include time (data/genomes.php), never fetched
+# over HTTP. The Caddyfile denies /data/* for the same reason -- Caddy ignores
+# .htaccess, so the two must be changed together.
+Require all denied
