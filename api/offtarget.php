@@ -5,8 +5,12 @@
  * Starts and reports on the genome-wide off-target search for a design that
  * has already been run.
  *
- *   POST {"job": "<id>", "genome": "<accession>"}  -> queue a search
- *   GET  ?job=<id>                                 -> its current state
+ *   POST {"job": "<id>"}  -> queue a search
+ *   GET  ?job=<id>        -> its current state
+ *
+ * The assembly is not a parameter. It is chosen on the design form and stored
+ * on the job, and this endpoint reads it from there, so a job can only ever be
+ * screened against the genome it was designed for.
  *
  * The search is deliberately not part of the design pipeline. A design takes
  * seconds to minutes; a genome scan can take far longer on the larger
@@ -81,13 +85,26 @@ if (!is_array($input)) {
 }
 
 $jobId = otpJobId($input['job'] ?? '');
-$accession = preg_replace('/[^A-Za-z0-9_.]/', '', (string) ($input['genome'] ?? ''));
 
 if ($jobId === '') {
     otpFail(400, 'Missing job id.');
 }
-if (!is_file("$queryDir/$jobId.json")) {
+$jobFile = "$queryDir/$jobId.json";
+if (!is_file($jobFile)) {
     otpFail(404, 'That design is no longer on the server, so it cannot be screened. Please run the design again.');
+}
+
+// The accession comes from the job, never from the request. A design carries
+// the assembly it was set up for; anything else would screen one genome and
+// label it with another.
+$job = json_decode((string) file_get_contents($jobFile), true);
+$ot = (is_array($job) && isset($job['offtarget']) && is_array($job['offtarget']))
+    ? $job['offtarget']
+    : [];
+$accession = preg_replace('/[^A-Za-z0-9_.]/', '', (string) ($ot['genome'] ?? ''));
+
+if (empty($ot['enabled']) || $accession === '') {
+    otpFail(409, 'Off-target screening was not switched on for this design. Turn it on, and choose a reference assembly, on the Off-Target tab of the design form.');
 }
 
 $genome = propegGenome($accession);
@@ -107,14 +124,19 @@ if (propegGenomeLocalDir($accession, $root) === null) {
 $statusFile = "$queryDir/$jobId.offtarget.json";
 if (is_file($statusFile)) {
     $existing = json_decode((string) file_get_contents($statusFile), true);
-    if (is_array($existing) && ($existing['status'] ?? '') === 'running') {
+    $live = $existing['status'] ?? '';
+    // 'queued' counts as live too. A worker writes nothing until it starts, so
+    // two clicks landing in that gap would otherwise start two workers, and
+    // their intermediate files are named for the job alone -- they would
+    // overwrite each other's input and output mid-scan.
+    if (is_array($existing) && ($live === 'running' || $live === 'queued')) {
         // Unless it died without saying so: a worker that is alive rewrites
         // the file at each stage, so a long silence means nobody is coming
         // back and a fresh run is the right answer.
         $stale = (time() - (int) ($existing['updated'] ?? 0))
             > propegGenomeTimeoutSeconds($genome) + 120;
         if (!$stale) {
-            echo json_encode(['status' => 'running', 'genome' => $existing['genome'] ?? $accession]);
+            echo json_encode(['status' => $live, 'genome' => $existing['genome'] ?? $accession]);
             exit;
         }
     }

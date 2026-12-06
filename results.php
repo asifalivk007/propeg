@@ -765,93 +765,53 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
         }
 
         /* ---- Off-target screening ---------------------------------------
-           Lives inside #printable-results so the print view and the CSV
-           export, both of which scrape that container, pick the tables up
-           without either of them learning about this feature. Only the
-           controls are hidden on print: a Run button on paper is noise. */
-        .offtarget-card {
-            margin: 28px 0 0;
-            padding: 18px 20px;
-            border: 1px solid #e2e8f0;
-            border-radius: 8px;
-            background: #fff;
-        }
-
-        .offtarget-card h3 {
-            margin: 0 0 6px;
-            font-size: 1.05rem;
-            color: var(--primary-color, #034078);
-        }
-
-        .offtarget-card .offtarget-intro {
-            margin: 0 0 14px;
-            font-size: 0.9rem;
-            color: #475569;
-            line-height: 1.5;
-        }
-
-        .offtarget-controls {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 10px;
-            align-items: center;
-            margin-bottom: 12px;
-        }
-
-        .offtarget-controls select {
-            padding: 7px 10px;
-            border: 1px solid #cbd5e1;
-            border-radius: 5px;
-            font-size: 0.92rem;
-            min-width: 240px;
-        }
-
-        .offtarget-status {
-            font-size: 0.9rem;
-            color: #475569;
-            margin-bottom: 10px;
-            min-height: 1.2em;
-        }
-
-        .offtarget-status.error {
-            color: #b91c1c;
-        }
-
-        .offtarget-guide {
+           Two places render the same markup: the modal that a program's
+           Off-Target Analysis button opens, and the hidden .offtarget-export
+           block inside #printable-results that Export CSV and Print scrape.
+           Both carry .offtarget-body, so one set of rules dresses both. */
+        .offtarget-body .offtarget-guide {
             margin-top: 18px;
         }
 
-        .offtarget-guide h4 {
+        .offtarget-body .offtarget-guide h4 {
             margin: 0 0 6px;
             font-size: 0.95rem;
             color: #0f172a;
         }
 
-        .offtarget-guide .offtarget-uses {
+        .offtarget-body .offtarget-uses {
             font-weight: 400;
             color: #64748b;
         }
 
-        .offtarget-card table {
+        .offtarget-body table {
             width: 100%;
             border-collapse: collapse;
             font-size: 0.85rem;
             margin-top: 6px;
         }
 
-        .offtarget-card th,
-        .offtarget-card td {
+        .offtarget-body th,
+        .offtarget-body td {
             border: 1px solid #e2e8f0;
             padding: 5px 8px;
             text-align: left;
         }
 
-        .offtarget-card th {
+        .offtarget-body th {
             background: #f8fafc;
             font-weight: 600;
         }
 
-        .offtarget-card .ot-seq {
+        /* Every table opens with a row naming what it is. exportCSV() reads
+           only th/td inside a <table>, so a heading written outside one never
+           reaches the file and the block would land there unlabelled. */
+        .offtarget-body .ot-caption th {
+            background: #eef2ff;
+            color: #1e293b;
+        }
+
+        .offtarget-body .ot-seq {
             font-family: 'Courier New', monospace;
             letter-spacing: 0.5px;
             white-space: nowrap;
@@ -860,16 +820,16 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
         /* A base that differs from the spacer. Colour alone would be lost in
            the CSV and in a monochrome print, so the mismatch positions are
            also given their own column. */
-        .offtarget-card .ot-mm {
+        .offtarget-body .ot-mm {
             color: #b91c1c;
             font-weight: 700;
         }
 
-        .offtarget-card .ot-pam {
+        .offtarget-body .ot-pam {
             color: #15803d;
         }
 
-        .offtarget-card .ot-perfect td {
+        .offtarget-body .ot-perfect td {
             background: #fefce8;
         }
 
@@ -878,6 +838,43 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
             font-size: 0.82rem;
             color: #64748b;
             line-height: 1.5;
+        }
+
+        .offtarget-status {
+            font-size: 0.9rem;
+            color: #475569;
+            margin: 0 0 10px;
+            min-height: 1.2em;
+        }
+
+        .offtarget-status.error {
+            color: #b91c1c;
+        }
+
+        /* The site tables are wide; give them more room than the structure
+           modal needs. */
+        .offtarget-modal .pegrna-modal-content {
+            max-width: 1100px;
+        }
+
+        /* Present in the DOM for Export CSV and Print, never shown on screen.
+           A class, not the hidden attribute, so the print rules can override
+           it -- `hidden` would win over any display they set. */
+        .offtarget-export {
+            display: none;
+        }
+
+        /* Sits beside View pegRNA in a program's header cell and inherits its
+           shape; only the accent differs, so the two do not read as the same
+           action. */
+        .view-structure-btn.offtarget-btn {
+            background: #0f766e;
+            border-color: #0f766e;
+        }
+
+        .view-structure-btn.offtarget-btn:hover {
+            background: #115e59;
+            border-color: #115e59;
         }
 
         @media print {
@@ -900,12 +897,17 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
             .results-header,
             .mutation-card,
             .actions-bar,
-            .offtarget-controls,
             .back-btn,
+            .view-structure-btn,
             header,
             footer,
             nav {
                 display: none !important;
+            }
+
+            /* The one thing that is hidden on screen and wanted on paper. */
+            .offtarget-export {
+                display: block !important;
             }
         }
     </style>
@@ -1018,45 +1020,46 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
                     ?>
 
                     <?php
-                    // Off-target screening. Only offered for a stored job: the
-                    // worker reads the design back out of query/<job>.json, so
-                    // the legacy session hand-off below has nothing to screen.
+                    // Off-target screening. Offered only for a stored job whose
+                    // design form asked for it: the worker reads the design back
+                    // out of query/<job>.json, and the assembly was fixed there.
                     $otJobId = $job_id ?? '';
-                    if ($results && $otJobId !== ''):
-                        $otGenomes = propegGenomesForGroup('plants', __DIR__);
+                    $otCfg = is_array($results['offtarget'] ?? null) ? $results['offtarget'] : [];
+                    $otAcc = preg_replace('/[^A-Za-z0-9_.]/', '', (string) ($otCfg['genome'] ?? ''));
+                    $otGenome = (!empty($otCfg['enabled']) && $otAcc !== '') ? propegGenome($otAcc) : null;
+                    if ($otGenome !== null && propegGenomeLocalDir($otAcc, __DIR__) === null) {
+                        // The assembly has been removed from the server since the
+                        // design ran. Nothing can be searched, so offer nothing.
+                        $otGenome = null;
+                    }
+                    $otOn = $results && $otJobId !== '' && $otGenome !== null;
+                    if ($otOn):
                     ?>
-                    <section class="offtarget-card" id="offtarget-card" data-job="<?php echo htmlspecialchars($otJobId); ?>">
-                        <h3><i class="fas fa-crosshairs"></i> Off-target screening (genome-wide)</h3>
-                        <p class="offtarget-intro">
-                            Searches a reference assembly for sites resembling the pegRNA spacer and each
-                            PE3/PE3b nicking sgRNA above, using Cas-OFFinder, and scores every hit with the
-                            CFD and MIT specificity models. Productive prime editing also needs the PBS to
-                            anneal at the nicked site, so these sites are an upper bound on risk rather
-                            than predicted edits.
-                        </p>
-                        <div class="offtarget-controls">
-                            <select id="offtarget-genome" aria-label="Reference genome">
-                                <?php foreach ($otGenomes as $acc => $g): ?>
-                                    <option value="<?php echo htmlspecialchars($acc); ?>"
-                                            data-wait="<?php echo htmlspecialchars(propegGenomeWaitHint($g)); ?>"
-                                            data-timeout="<?php echo (int) propegGenomeTimeoutSeconds($g); ?>"
-                                            <?php echo $g['available'] ? '' : 'disabled'; ?>>
-                                        <?php
-                                        echo htmlspecialchars($g['common'] . ' — ' . $g['species']);
-                                        echo $g['available'] ? '' : ' (not installed on this server)';
-                                        ?>
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
-                            <button type="button" class="btn secondary" id="offtarget-run">
-                                <i class="fas fa-search"></i> Run off-target search
-                            </button>
-                        </div>
-                        <p class="offtarget-status" id="offtarget-status"></p>
-                        <div id="offtarget-results"></div>
-                    </section>
+                    <!--
+                        Off-target output is written here only so Export CSV and
+                        Print carry it: both scrape #printable-results, and both
+                        walk its tables in document order. It sits after every
+                        program table so those positions stay valid, and it is
+                        hidden on screen -- a reader opens one program's sites
+                        from the Off-Target Analysis button in its own header.
+                    -->
+                    <div class="offtarget-export" id="offtarget-export"></div>
                     <?php endif; ?>
                 </div>
+
+                <script>
+                    // Everything js/offtarget.js needs to know about this job.
+                    // The assembly is not a control here: it was chosen on the
+                    // design form and the API reads it from the job record.
+                    window.propegOffTarget = <?php echo json_encode($otOn ? [
+                        'enabled' => true,
+                        'job'     => $otJobId,
+                        'genome'  => $otAcc,
+                        'label'   => $otGenome['common'] . ' — ' . $otGenome['species'],
+                        'wait'    => propegGenomeWaitHint($otGenome),
+                        'timeout' => (int) propegGenomeTimeoutSeconds($otGenome),
+                    ] : ['enabled' => false]); ?>;
+                </script>
 
                 <div class="actions-bar">
                     <button class="btn secondary" onclick="printResults()">
@@ -1117,9 +1120,19 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
                     if (headerCell) {
                         const headerText = headerCell.textContent.trim();
                         // Green styling for "No. X program" or "No. X recommended program" rows
-                        if (headerText.match(/^No\.\s*\d+/i)) {
+                        const programMatch = headerText.match(/^No\.\s*(\d+)/i);
+                        if (programMatch) {
                             row.classList.add('program-row');
                             hasProgramHeader = true;
+
+                            // The program number is the one piece of identity this
+                            // table shares with anything outside the page:
+                            // offtarget_worker.php reads the same "No. N" out of the
+                            // stored HTML and tags every guide it finds with it. Put
+                            // it on the table so the two can be joined by name rather
+                            // than by counting positions.
+                            currentProgramData.programNo = parseInt(programMatch[1], 10);
+                            table.dataset.program = currentProgramData.programNo;
 
                             // Save the cell to inject buttons later, after parsing all rows
                             currentProgramData.headerLastCell = row.querySelector('th:last-child, td:last-child');
@@ -1278,6 +1291,29 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
                             lastCell.appendChild(btnEpeg);
                         }
                     }
+                    // Off-target screening, where the design form asked for it.
+                    // Deliberately outside the vizOk branch above: a spacer outside
+                    // the diagram's range still has a genome to be screened against,
+                    // so withholding this button along with the figure would be
+                    // withholding something that still works.
+                    const otCfg = window.propegOffTarget;
+                    if (otCfg && otCfg.enabled && currentProgramData.programNo
+                        && !lastCell.querySelector('.offtarget-btn')) {
+                        const btnOt = document.createElement('button');
+                        btnOt.className = 'view-structure-btn offtarget-btn';
+                        btnOt.innerHTML = 'Off-Target Analysis';
+                        btnOt.style.marginLeft = '10px';
+                        btnOt.dataset.program = currentProgramData.programNo;
+                        btnOt.title = 'Search ' + otCfg.label + ' for sites resembling the guides in this design';
+                        btnOt.onclick = function (e) {
+                            e.preventDefault();
+                            if (window.PropegOffTarget) {
+                                window.PropegOffTarget.open(parseInt(btnOt.dataset.program, 10));
+                            }
+                        };
+                        lastCell.appendChild(btnOt);
+                    }
+
                     delete currentProgramData.headerLastCell;
                 }
 
@@ -2118,6 +2154,28 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
                             border-radius: 2px;
                             -webkit-print-color-adjust: exact;
                             print-color-adjust: exact;
+                        }
+                        /* Hidden on the page, wanted on paper: the off-target
+                           block is the whole-job record of the screen. Set
+                           explicitly rather than relying on this document not
+                           carrying the rule that hides it. */
+                        .offtarget-export {
+                            display: block !important;
+                        }
+                        .offtarget-body .ot-seq {
+                            font-family: 'Courier New', monospace;
+                            white-space: nowrap;
+                        }
+                        .offtarget-body tr.ot-caption th {
+                            background: #eef2ff !important;
+                            font-weight: 700;
+                            -webkit-print-color-adjust: exact;
+                            print-color-adjust: exact;
+                        }
+                        /* Controls are not part of a printed record. */
+                        .view-structure-btn,
+                        .viz-unavailable {
+                            display: none !important;
                         }
                         @media print {
                             body { 

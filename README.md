@@ -18,7 +18,7 @@ One target per run. The design engine is pure Python; the ML and linker tools ru
 ### 🤖 Integrated prediction and optimisation
 - **PRIDICT2.0 scoring** — reports the deep-learning `deep_HEK` editing-efficiency score per candidate. Requires **≥99 bp of flanking sequence on both sides** of the edit; shorter targets are designed without scores.
 - **pegLIT linker optimisation** — runs simulated annealing over RNA folds to pick a linker that keeps the tevopreQ₁ motif from base-pairing with the rest of the guide. Served by a local Flask/gunicorn process.
-- **Genome-wide off-target screening** — searches a reference assembly with Cas-OFFinder for sites resembling the pegRNA spacer and each PE3/PE3b nicking sgRNA, and scores every hit with the CFD and MIT specificity models. Run on request from the results page; see [Off-target screening](#off-target-screening).
+- **Genome-wide off-target screening** — searches a reference assembly with Cas-OFFinder for sites resembling the pegRNA spacer and each PE3/PE3b nicking sgRNA, and scores every hit with the CFD and MIT specificity models. Switched on, with its assembly, on the design form's **Off-Target** tab; run from the results page; see [Off-target screening](#off-target-screening).
 
 ### 🔬 Secondary-structure visualisation
 - **Per-architecture diagrams** — React-rendered schematics for pegRNA, g-pegRNA, epegRNA and g-epegRNA, drawn from the actual designed sequence rather than a template.
@@ -61,7 +61,7 @@ propeg/
 │   └── offtarget.php                # Queue/poll endpoint for the off-target search
 ├── js/                              # Client-side logic and visualization bundles
 │   ├── script.js                    # Main UI logic (async submit + poll)
-│   ├── offtarget.js                 # Off-target panel on the results page
+│   ├── offtarget.js                 # Off-target modal + export block on the results page
 │   ├── pegrna-visualization.min.js  # React 18 IIFE – pegRNA structure schematic
 │   ├── gpegrna-visualization.min.js # React 18 IIFE – g-pegRNA structure schematic
 │   └── gepegrna-visualization.min.js# React 18 IIFE – g-epegRNA / epegRNA structure schematic
@@ -172,16 +172,37 @@ If you change the port, update **both** the server bind and `$flask_url` in `api
 
 ### Off-target screening
 
-Offered as a panel at the foot of the results page: pick a reference assembly,
-and PROpeg searches it for sites resembling the pegRNA spacer and each PE3/PE3b
-nicking sgRNA in the design. It is deliberately **not** part of the design
-pipeline — a design takes seconds, a genome scan can take minutes — so it runs
-on request and the scored result is kept beside the design for as long as the
-design itself is kept.
+Switched on, together with its reference assembly, on the design form's
+**Off-Target** tab — off by default. The assembly is then fixed for that job:
+`api/offtarget.php` reads it from the stored design rather than from the
+request, so a design can only ever be screened against the genome it was set
+up for.
 
-Two things have to be installed for the panel to do anything. Until they are,
-every assembly shows as *not installed on this server* and the button refuses
-to run, which is the intended failure: a missing genome is visible rather than
+The search itself is **not** part of the design pipeline — a design takes
+seconds, a genome scan can take minutes. Each program on the results page gets
+an **Off-Target Analysis** button beside its *View pegRNA* button; the first
+click starts the search and the rest open the stored result. One search covers
+the whole job: every program's spacer and nicking guides go in at once, shared
+spacers are deduplicated, and each hit is tagged with the program numbers that
+use it. The scored result is kept beside the design for as long as the design
+itself is kept.
+
+What a program's button opens is a modal holding only that program's guides.
+A separate copy of the whole job's results is written into a container at the
+foot of `#printable-results`, hidden on screen: **Print Results** and
+**Export CSV** both scrape that element for `<table>`s, and it sits after every
+program table so the positional table index the rest of the page relies on
+stays valid. Every off-target table opens with a row naming the assembly and
+the guide, because the CSV export reads nothing outside a table.
+
+The caveats — perfect matches excluded from both scores, what *in seed* means,
+and that CFD and MIT were calibrated for SpCas9 in human cells — are stated on
+the Off-Target tab, where the feature is switched on. They are not repeated on
+the results page.
+
+Two things have to be installed before the tab offers anything. Until they are,
+every assembly shows as *not installed on this server* and the checkbox is
+refused, which is the intended failure: a missing genome is visible rather than
 silent.
 
 **1. Cas-OFFinder.** Needs an OpenCL device; on a headless VM that means a CPU
@@ -206,8 +227,8 @@ Check what the binary can see, as the user PHP-FPM runs as:
 cas-offinder        # prints its version and an "Available device list"
 ```
 
-**If `which cas-offinder` finds it but the panel still says it is not
-installed**, the web server cannot see it. A per-user conda prefix such as
+**If `which cas-offinder` finds it but a search still reports it missing**,
+the web server cannot see it. A per-user conda prefix such as
 `~/miniconda3/bin` is the usual reason: it is on your login PATH and not on
 PHP-FPM's, and PROpeg deliberately does not go hunting through home
 directories for something to execute. The web server also has to be able to
@@ -260,9 +281,9 @@ only under that same condition — an empty `/etc/OpenCL/vendors`. (There is no
 `pocl` executable to check for; it is a library. `ls /etc/OpenCL/vendors` is
 the test.)
 
-The panel's own message stays short on purpose. The paths PROpeg tried, and
-whatever Cas-OFFinder printed, go to `query/<job-id>.offtarget.log`, which is
-where to look first.
+The message shown in the browser stays short on purpose. The paths PROpeg
+tried, and whatever Cas-OFFinder printed, go to
+`query/<job-id>.offtarget.log`, which is where to look first.
 
 **2. At least one reference assembly**, under `genomes/<accession>/`:
 
@@ -278,7 +299,9 @@ are a `git pull`, and this repository is public.
 
 Which assemblies are offered is `data/genomes.php`, keyed by versioned INSDC
 accession so there is never a question of which rice or which wheat was
-searched. Add a row there, install the assembly, and it appears in the panel.
+searched. Add a row there, install the assembly, and it appears on the design
+form's Off-Target tab. An assembly that is in the registry but not on disk is
+listed and disabled rather than hidden.
 
 **Serving rules.** `genomes/` must not be reachable over HTTP. Apache is
 covered by `genomes/.htaccess`; **Caddy ignores `.htaccess`**, so a Caddy host

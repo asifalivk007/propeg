@@ -621,7 +621,8 @@ function resetParametersToDefaults(silent = false) {
         { id: 'tm-model', checked: true },
         { id: 'exclude-c', checked: true },
         { id: 'dual-pegrna', checked: true },
-        { id: 'nick-model', checked: false }
+        { id: 'nick-model', checked: false },
+        { id: 'off-target', checked: false }
     ];
 
     checkboxes.forEach(item => {
@@ -638,6 +639,10 @@ function resetParametersToDefaults(silent = false) {
     if (nickMin) nickMin.value = '40';
     const nickMax = document.getElementById('Nick_Distance_max');
     if (nickMax) nickMax.value = '100';
+
+    // Reset off-target screening: off, and its assembly picker hidden again.
+    const otWrap = document.getElementById('off-target-genome-wrap');
+    if (otWrap) otWrap.style.display = 'none';
 
     // Show success message
     if (silent !== true && typeof showSuccess === 'function') {
@@ -861,7 +866,14 @@ function collectDesignParameters(inputSequence) {
         Forward_Primer_left: document.querySelector('input[name="Forward_Primer_left"]')?.value || '',
         Forward_Primer_right: document.querySelector('input[name="Forward_Primer_right"]')?.value || '',
         Reverse_Primer_left: document.querySelector('input[name="Reverse_Primer_left"]')?.value || '',
-        Reverse_Primer_right: document.querySelector('input[name="Reverse_Primer_right"]')?.value || ''
+        Reverse_Primer_right: document.querySelector('input[name="Reverse_Primer_right"]')?.value || '',
+        // Off-target screening is opted into here; the search itself is started
+        // later, from the results page. Sending the assembly even when the box
+        // is unticked would be noise, so it goes only when it is on.
+        Off_Target: document.getElementById('off-target')?.checked ? 'True' : 'False',
+        Off_Target_Genome: document.getElementById('off-target')?.checked
+            ? (document.getElementById('off-target-genome')?.value || '')
+            : ''
     };
 }
 

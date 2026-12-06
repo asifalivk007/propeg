@@ -25,7 +25,7 @@
                     <li>Generates plant-optimized pegRNA candidates from a wildtype-vs-edited sequence pair.</li>
                     <li>Ranks candidates against PAM, GC, T<sub>m</sub>, and PE-window constraints in one pass.</li>
                     <li>Predicts in-vivo editing efficiency.</li>
-                    <li>Screens a reference genome for potential off-target sites, with CFD and MIT specificity scores.</li>
+                    <li>Screens a chosen reference genome for potential off-target sites, per design, with CFD and MIT specificity scores.</li>
                     <li>Computes optimal nucleotide linkers for engineered designs.</li>
                     <li>Renders secondary-structure views for every variant in the browser.</li>
                 </ul>

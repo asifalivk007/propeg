@@ -106,14 +106,18 @@
                         orientation (Sense/Antisense).</li>
                     <li><strong>Efficiency Score:</strong> Predicted editing efficiency, utilizing a variant of the
                         deep-learning tool algorithm (PRIDICT2.0), adopting the baseline (HEK293T) score.</li>
-                    <li><strong>Off-target screening:</strong> At the foot of the results page, choose a reference
-                        assembly and PROpeg searches it with <strong>Cas-OFFinder</strong> for sites resembling the
+                    <li><strong>Off-target screening:</strong> Switch this on, and pick the reference assembly, on
+                        the <strong>Off-Target</strong> tab of the design form before you run the design; it is off by
+                        default. Each design on the results page then carries an <strong>Off-Target Analysis</strong>
+                        button, which searches that assembly with <strong>Cas-OFFinder</strong> for sites resembling the
                         pegRNA spacer and each PE3/PE3b nicking sgRNA, reporting the number of sites at each mismatch
-                        count together with <strong>CFD</strong> and <strong>MIT</strong> specificity scores. A perfect
+                        count together with <strong>CFD</strong> and <strong>MIT</strong> specificity scores. The first
+                        click does the work for every design in the job, so the others open at once. A perfect
                         match is normally your own target, so perfect matches are counted separately and excluded from
                         both scores. Sites are found by sequence similarity alone and are not experimentally verified;
                         prime editing also needs the PBS to anneal at the nicked site, so these are an upper bound on
-                        risk rather than predicted edits.</li>
+                        risk rather than predicted edits. Print Results and Export CSV both carry the full screen for
+                        the whole job.</li>
                     <li><strong>Secondary Structure Visualization:</strong> The results table will feature a specific
                         visualization button matching your chosen design (pegRNA, g-pegRNA, epegRNA, or g-epegRNA).
                         <ul class="square-bullets" style="margin-top: 5px; margin-left: 20px;">

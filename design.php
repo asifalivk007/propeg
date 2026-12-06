@@ -1,4 +1,8 @@
-<?php include 'header.php'; ?>
+<?php
+include 'header.php';
+// The off-target tab lists the reference assemblies this server holds.
+require_once __DIR__ . '/data/genomes.php';
+?>
 
 <!-- Design Section -->
 <section id="design" class="section active">
@@ -9,6 +13,7 @@
             <button class="tab-btn active" data-tab="sequence">Guide Design</button>
             <button class="tab-btn" data-tab="parameters">Parameters</button>
             <button class="tab-btn" data-tab="optimization">Primer</button>
+            <button class="tab-btn" data-tab="offtarget">Off-Target</button>
         </div>
 
         <div class="design-content">
@@ -341,6 +346,88 @@
                     </div>
                 </div>
             </div>
+
+            <!-- Off-Target Tab -->
+            <div id="offtarget-tab" class="tab-content">
+                <?php
+                $otGenomes = propegGenomesForGroup('plants', __DIR__);
+                $otAny = false;
+                foreach ($otGenomes as $otG) {
+                    if ($otG['available']) { $otAny = true; break; }
+                }
+                ?>
+                <div class="param-group">
+                    <h3>Off-Target Screening</h3>
+                    <p class="offtarget-blurb">
+                        Searches a reference assembly with Cas-OFFinder for sites resembling the
+                        pegRNA spacer and each PE3/PE3b nicking sgRNA, and scores every hit with the
+                        CFD and MIT specificity models. The search is not part of the design run:
+                        choose the assembly here, then open <strong>Off-Target Analysis</strong> on
+                        whichever design you want to check on the results page.
+                    </p>
+
+                    <div class="param-item param-item-inline">
+                        <label for="off-target">Screen designs for off-target sites</label>
+                        <div style="display:flex; align-items:center; gap:18px;">
+                            <input type="checkbox" name="Off_Target" value="True" id="off-target"
+                                <?php echo $otAny ? '' : 'disabled'; ?>>
+                            <span id="off-target-genome-wrap"
+                                style="display:none; align-items:center; gap:8px; white-space:nowrap;">
+                                <label for="off-target-genome" style="margin:0;">Reference assembly:</label>
+                                <select name="Off_Target_Genome" id="off-target-genome" class="layui-input"
+                                    style="width:auto; min-width:280px;">
+                                    <?php foreach ($otGenomes as $otAcc => $otG): ?>
+                                        <option value="<?php echo htmlspecialchars($otAcc); ?>"<?php echo $otG['available'] ? '' : ' disabled'; ?>><?php
+                                            echo htmlspecialchars($otG['common'] . ' — ' . $otG['species']);
+                                            echo $otG['available'] ? '' : ' (not installed on this server)';
+                                        ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </span>
+                        </div>
+                    </div>
+                    <?php if (!$otAny): ?>
+                        <p class="offtarget-caveat">
+                            No reference assembly is installed on this server yet, so off-target
+                            screening cannot run. Installing one makes this option available; see
+                            the project README.
+                        </p>
+                    <?php endif; ?>
+                    <script>
+                        (function () {
+                            var cb = document.getElementById('off-target');
+                            var wrap = document.getElementById('off-target-genome-wrap');
+                            var sel = document.getElementById('off-target-genome');
+                            if (cb && wrap) {
+                                var sync = function () {
+                                    wrap.style.display = cb.checked ? 'inline-flex' : 'none';
+                                };
+                                cb.addEventListener('change', sync);
+                                sync();
+                            }
+                            // Land on an assembly that is actually installed. A disabled option
+                            // can still be the browser's default pick when it happens to be
+                            // first, which would submit a genome the server has to refuse.
+                            if (sel && sel.options[sel.selectedIndex] && sel.options[sel.selectedIndex].disabled) {
+                                for (var i = 0; i < sel.options.length; i++) {
+                                    if (!sel.options[i].disabled) { sel.selectedIndex = i; break; }
+                                }
+                            }
+                        })();
+                    </script>
+
+                    <p class="offtarget-caveat">
+                        A perfect match is normally the intended target itself, so perfect matches
+                        are counted separately and left out of both specificity scores.
+                        &ldquo;In seed&rdquo; counts mismatches in the 12 nt next to the PAM, where a
+                        mismatch is most disruptive. CFD (Doench <em>et al.</em> 2016) and MIT
+                        (Hsu <em>et al.</em> 2013) were calibrated for SpCas9 nuclease in human
+                        cells; they rank candidate guides, they do not predict editing rates in a
+                        plant. Sites are found by sequence similarity alone and have not been
+                        verified experimentally.
+                    </p>
+                </div>
+            </div>
         </div>
 
         <!-- Results Section -->
@@ -406,6 +493,26 @@
         max-width: 500px;
         text-align: center;
         line-height: 1.5;
+    }
+
+    .offtarget-blurb {
+        color: #475569;
+        font-size: 0.95rem;
+        line-height: 1.55;
+        margin: 0 0 1.1rem;
+        max-width: 72ch;
+    }
+
+    /* The caveats belong with the decision to switch screening on, which is
+       made here. Nothing restates them on the results page. */
+    .offtarget-caveat {
+        color: #64748b;
+        font-size: 0.85rem;
+        line-height: 1.5;
+        margin: 1.2rem 0 0;
+        max-width: 78ch;
+        border-left: 3px solid #e2e8f0;
+        padding-left: 0.9rem;
     }
 </style>
 

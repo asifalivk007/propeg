@@ -1,79 +1,52 @@
 /**
- * Off-target screening panel on the results page.
+ * Off-target screening on the results page.
  *
- * The panel is server-rendered empty; everything below fills it from
- * api/offtarget.php. On load it asks once for an existing result, so a search
- * run earlier comes straight back without recomputing -- the scored JSON lives
- * beside the design for as long as the design does.
+ * The reference assembly is not chosen here. It is picked on the Off-Target
+ * tab of the design form and stored on the job, and api/offtarget.php reads it
+ * from there, so a design can only ever be screened against the genome it was
+ * set up for. This file only starts the search and draws what comes back.
  *
- * Tables are plain <table> elements inside #printable-results on purpose:
- * printResults() and exportCSV() both scrape that container for tables, so the
- * off-target hits reach the printout and the CSV without either of those
- * functions knowing this feature exists.
+ * One search covers the whole job. Every program's guides go into it at once --
+ * the worker deduplicates shared spacers and tags each hit with the program
+ * numbers that use it -- so whichever program's button is clicked first pays
+ * for the scan and every other program opens from the same result.
+ *
+ * Two places show that result:
+ *   - a modal per program, holding only the guides that program uses;
+ *   - #offtarget-export, hidden on screen, holding everything.
+ * The export block exists because printResults() and exportCSV() both scrape
+ * #printable-results for <table> elements. It sits after every program table so
+ * the positional table index those and other consumers rely on stays valid.
  */
 (function () {
     'use strict';
 
-    // This file is loaded from <head> alongside the other page scripts, so the
-    // panel does not exist yet when it runs. Everything below is set up once
-    // the document is parsed -- reading the element at load time would find
-    // nothing and silently do nothing at all.
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', init);
-    } else {
-        init();
-    }
-
-    function init() {
-
-    var card = document.getElementById('offtarget-card');
-    if (!card) {
-        return;
-    }
-
-    var jobId = card.getAttribute('data-job');
-    var select = document.getElementById('offtarget-genome');
-    var runBtn = document.getElementById('offtarget-run');
-    var statusEl = document.getElementById('offtarget-status');
-    var resultsEl = document.getElementById('offtarget-results');
+    // Read at boot, not here: this file is loaded from <head> and runs during
+    // parse, while results.php writes window.propegOffTarget further down the
+    // body. At load time there is nothing to read.
+    var cfg = null;
 
     var POLL_MS = 3000;
-    var pollTimer = null;
 
     // Sites listed per guide. The scorer already caps what it stores; this is
     // the second cap, on what the page draws, so a guide with a thousand hits
     // cannot freeze the browser. The counts stay exact either way.
     var MAX_ROWS = 200;
 
+    var result = null;      // the scored result, once it arrives
+    var lastError = '';
+    var statusText = '';
+    var polling = false;
+    var started = false;
+    var openProgram = null; // which program the modal is showing
+    var modal = null;
+
+    // ---------------------------------------------------------------- render
+
     function escapeHtml(value) {
         return String(value).replace(/[&<>"']/g, function (c) {
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
         });
-    }
-
-    function setStatus(text, kind) {
-        statusEl.textContent = text || '';
-        statusEl.className = 'offtarget-status' + (kind === 'error' ? ' error' : '');
-    }
-
-    function selectedOption() {
-        return select.options[select.selectedIndex] || null;
-    }
-
-    function setBusy(busy) {
-        runBtn.disabled = busy;
-        select.disabled = busy;
-    }
-
-    /** Pick the first assembly that is actually installed. */
-    function selectFirstAvailable() {
-        for (var i = 0; i < select.options.length; i++) {
-            if (!select.options[i].disabled) {
-                select.selectedIndex = i;
-                return true;
-            }
-        }
-        return false;
     }
 
     function describeUses(uses) {
@@ -92,8 +65,7 @@
      */
     function renderSite(spacer, siteSeq) {
         var out = '';
-        var i;
-        for (i = 0; i < siteSeq.length; i++) {
+        for (var i = 0; i < siteSeq.length; i++) {
             var base = escapeHtml(siteSeq.charAt(i));
             if (i >= spacer.length) {
                 out += '<span class="ot-pam">' + base + '</span>';
@@ -106,9 +78,17 @@
         return out;
     }
 
-    function summaryTable(result) {
-        var maxMm = result.max_mismatches || 4;
-        var head = '<tr><th>Guide</th><th>Spacer (5&prime;&ndash;3&prime;)</th><th>Used as</th>'
+    /** A table's own first row, so the CSV export is not a block of anonymous numbers. */
+    function caption(text, columns) {
+        return '<tr class="ot-caption"><th colspan="' + columns + '">'
+            + escapeHtml(text) + '</th></tr>';
+    }
+
+    function summaryTable(res, queries, scope) {
+        var maxMm = res.max_mismatches || 4;
+        var columns = 6 + maxMm;
+        var head = caption('Off-target summary ' + scope + ' — ' + genomeLine(res), columns)
+            + '<tr><th>Guide</th><th>Spacer (5&prime;&ndash;3&prime;)</th><th>Used as</th>'
             + '<th>Perfect matches</th>';
         for (var m = 1; m <= maxMm; m++) {
             head += '<th>' + m + ' mm</th>';
@@ -116,7 +96,7 @@
         head += '<th>MIT specificity</th><th>CFD specificity</th></tr>';
 
         var body = '';
-        result.queries.forEach(function (q, idx) {
+        queries.forEach(function (q, idx) {
             var row = '<tr><td>' + (idx + 1) + '</td>'
                 + '<td class="ot-seq">' + escapeHtml(q.spacer) + '</td>'
                 + '<td>' + escapeHtml(describeUses(q.uses)) + '</td>'
@@ -133,9 +113,11 @@
     }
 
     function guideSection(q, idx, maxMm) {
+        var label = 'Guide ' + (idx + 1) + ': ' + q.spacer;
+        var uses = describeUses(q.uses);
         var html = '<div class="offtarget-guide">'
             + '<h4>Guide ' + (idx + 1) + ': <span class="ot-seq">' + escapeHtml(q.spacer) + '</span> '
-            + '<span class="offtarget-uses">' + escapeHtml(describeUses(q.uses)) + '</span></h4>';
+            + '<span class="offtarget-uses">' + escapeHtml(uses) + '</span></h4>';
 
         if (!q.sites.length) {
             html += '<p class="offtarget-note">No site in this assembly matches within '
@@ -159,7 +141,9 @@
                 + '</tr>';
         });
 
-        html += '<table><thead><tr>'
+        html += '<table><thead>'
+            + caption('Off-target sites — ' + label + (uses ? ' (' + uses + ')' : ''), 9)
+            + '<tr>'
             + '<th>Sequence name</th><th>Position (1-based)</th><th>Strand</th>'
             + '<th>Site (mismatches in red, PAM in green)</th><th>Mismatches</th>'
             + '<th>Mismatch positions</th><th>In seed</th><th>CFD</th><th>MIT</th>'
@@ -174,154 +158,276 @@
         return html;
     }
 
-    function render(result) {
-        var maxMm = result.max_mismatches || 4;
-        var genome = result.genome || {};
-        var html = '<p class="offtarget-note"><strong>'
-            + escapeHtml(genome.common || '') + '</strong> ('
-            + escapeHtml(genome.species || '') + ', ' + escapeHtml(genome.accession || '')
-            + '), searched to ' + maxMm + ' mismatches.</p>';
+    function genomeLine(res) {
+        var g = res.genome || {};
+        return (g.common || '') + ' (' + (g.species || '') + ', ' + (g.accession || '') + ')';
+    }
 
-        html += summaryTable(result);
+    function render(res, queries, scope) {
+        var maxMm = res.max_mismatches || 4;
+        var html = '<p class="offtarget-note"><strong>' + escapeHtml(genomeLine(res))
+            + '</strong>, searched to ' + maxMm + ' mismatches.</p>';
 
-        result.queries.forEach(function (q, idx) {
+        if (!queries.length) {
+            return html + '<p class="offtarget-note">No guides from this design were searched.</p>';
+        }
+
+        html += summaryTable(res, queries, scope);
+        queries.forEach(function (q, idx) {
             html += guideSection(q, idx, maxMm);
         });
 
-        html += '<p class="offtarget-note">'
-            + 'A perfect match is normally the intended target itself, so perfect matches are '
-            + 'counted separately and left out of both specificity scores. '
-            + '&ldquo;In seed&rdquo; counts mismatches in the ' + (result.scoring.seed_length || 12)
-            + ' nt next to the PAM, where a mismatch is most disruptive. '
-            + 'CFD (Doench <em>et al.</em> 2016) and MIT (Hsu <em>et al.</em> 2013) were calibrated '
-            + 'for SpCas9 nuclease in human cells; they rank candidate guides, they do not predict '
-            + 'editing rates in a plant. Sites are found by sequence similarity alone and have not '
-            + 'been verified experimentally.';
-        if (result.scoring && !result.scoring.cfd && result.scoring.cfd_withheld_because) {
-            html += ' ' + escapeHtml(result.scoring.cfd_withheld_because);
+        if (res.scoring && !res.scoring.cfd && res.scoring.cfd_withheld_because) {
+            html += '<p class="offtarget-note">' + escapeHtml(res.scoring.cfd_withheld_because) + '</p>';
         }
-        html += '</p>';
-
-        resultsEl.innerHTML = html;
+        return html;
     }
+
+    /**
+     * The queries one program uses. A spacer shared by several programs shows
+     * up under each of them, which is right: the search is deduplicated, the
+     * design is not.
+     */
+    function queriesForProgram(res, programNo) {
+        return (res.queries || []).filter(function (q) {
+            return (q.uses || []).some(function (u) {
+                return Number(u.program) === Number(programNo);
+            });
+        });
+    }
+
+    function paintExport() {
+        var el = document.getElementById('offtarget-export');
+        if (!el || !result) {
+            return;
+        }
+        el.className = 'offtarget-export offtarget-body';
+        el.innerHTML = render(result, result.queries || [], 'for every design in this job');
+    }
+
+    // ----------------------------------------------------------------- modal
+
+    function buildModal() {
+        modal = document.createElement('div');
+        modal.className = 'pegrna-modal offtarget-modal';
+        modal.id = 'offtarget-modal';
+        modal.innerHTML =
+            '<div class="pegrna-modal-content">'
+            + '<div class="pegrna-modal-header">'
+            + '<h3><i class="fas fa-crosshairs"></i> <span class="offtarget-modal-title">Off-target screening</span></h3>'
+            + '<button class="pegrna-modal-close" type="button" aria-label="Close">&times;</button>'
+            + '</div>'
+            + '<div class="pegrna-modal-body">'
+            + '<p class="offtarget-status"></p>'
+            + '<div class="offtarget-body"></div>'
+            + '</div>'
+            + '<div class="pegrna-modal-footer">'
+            + '<button class="btn secondary" type="button">Close</button>'
+            + '</div>'
+            + '</div>';
+        document.body.appendChild(modal);
+
+        modal.querySelector('.pegrna-modal-close').addEventListener('click', close);
+        modal.querySelector('.pegrna-modal-footer .btn').addEventListener('click', close);
+        // Clicking the backdrop, but not the panel itself.
+        modal.addEventListener('click', function (e) {
+            if (e.target === modal) {
+                close();
+            }
+        });
+    }
+
+    function close() {
+        openProgram = null;
+        if (modal) {
+            modal.classList.remove('active');
+        }
+    }
+
+    /** Draw whatever is currently known into the open modal. */
+    function paintModal() {
+        if (!modal || openProgram === null) {
+            return;
+        }
+        modal.querySelector('.offtarget-modal-title').textContent =
+            'Off-target screening — Program ' + openProgram;
+
+        var statusEl = modal.querySelector('.offtarget-status');
+        var bodyEl = modal.querySelector('.offtarget-body');
+
+        statusEl.className = 'offtarget-status' + (lastError ? ' error' : '');
+        statusEl.textContent = lastError || statusText;
+
+        if (result) {
+            bodyEl.innerHTML = render(result, queriesForProgram(result, openProgram),
+                'for Program ' + openProgram);
+        } else {
+            bodyEl.innerHTML = '';
+        }
+    }
+
+    // ---------------------------------------------------------------- server
 
     function apply(data) {
         if (!data || !data.status) {
             return false;
         }
         if (data.status === 'idle') {
-            setStatus('');
-            setBusy(false);
+            statusText = '';
+            lastError = '';
             return true;
         }
         if (data.status === 'queued' || data.status === 'running') {
             var stage = data.stage ? ' (' + data.stage + ')' : '';
-            var opt = selectedOption();
-            var hint = opt ? opt.getAttribute('data-wait') : '';
-            setStatus('Searching' + stage + '. This ' + (hint || 'may take a few minutes')
-                + '; you can leave this page open.');
-            setBusy(true);
+            statusText = 'Searching ' + cfg.label + stage + '. This '
+                + (cfg.wait || 'may take a few minutes')
+                + '. You can close this window and come back to it.';
+            lastError = '';
             return false;
         }
         if (data.status === 'error') {
-            setStatus(data.error || 'The off-target search failed.', 'error');
-            setBusy(false);
+            lastError = data.error || 'The off-target search failed.';
+            statusText = '';
             return true;
         }
         if (data.status === 'done' && data.result) {
-            setStatus('');
-            render(data.result);
-            setBusy(false);
-            // Keep the dropdown on the assembly these results came from, so
-            // the page never shows one genome's hits under another's name.
-            if (data.result.genome && data.result.genome.accession) {
-                select.value = data.result.genome.accession;
-            }
+            result = data.result;
+            statusText = '';
+            lastError = '';
+            paintExport();
             return true;
         }
         return false;
     }
 
     function poll(deadline) {
-        if (pollTimer) {
-            window.clearTimeout(pollTimer);
-        }
-        pollTimer = window.setTimeout(function () {
-            fetch('api/offtarget.php?job=' + encodeURIComponent(jobId), { cache: 'no-store' })
+        window.setTimeout(function () {
+            fetch('api/offtarget.php?job=' + encodeURIComponent(cfg.job), { cache: 'no-store' })
                 .then(function (r) { return r.json(); })
                 .then(function (data) {
-                    if (apply(data)) {
+                    var done = apply(data);
+                    paintModal();
+                    if (done) {
+                        polling = false;
                         return;
                     }
                     if (Date.now() > deadline) {
-                        setStatus('The search is taking longer than expected. '
-                            + 'Reload this page later to pick up the result.', 'error');
-                        setBusy(false);
+                        polling = false;
+                        lastError = 'The search is taking longer than expected. '
+                            + 'Reload this page later to pick up the result.';
+                        paintModal();
                         return;
                     }
                     poll(deadline);
                 })
                 .catch(function () {
                     // A dropped poll is not a failed search; keep trying until
-                    // the deadline rather than reporting an error the user
-                    // cannot act on.
+                    // the deadline rather than reporting an error nobody can
+                    // act on.
                     if (Date.now() <= deadline) {
                         poll(deadline);
+                    } else {
+                        polling = false;
                     }
                 });
         }, POLL_MS);
     }
 
-    function run() {
-        var opt = selectedOption();
-        if (!opt || opt.disabled) {
-            setStatus('Choose a reference genome that is installed on this server.', 'error');
-            return;
+    function deadline() {
+        return Date.now() + ((cfg.timeout || 900) + 120) * 1000;
+    }
+
+    function ensurePolling() {
+        if (!polling) {
+            polling = true;
+            poll(deadline());
         }
-        resultsEl.innerHTML = '';
-        setBusy(true);
-        setStatus('Queuing the search\u2026');
+    }
+
+    function start() {
+        started = true;
+        statusText = 'Queuing the search…';
+        lastError = '';
+        paintModal();
 
         fetch('api/offtarget.php', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ job: jobId, genome: opt.value })
+            body: JSON.stringify({ job: cfg.job })
         })
             .then(function (r) { return r.json(); })
             .then(function (data) {
-                if (apply(data)) {
-                    return;
+                var done = apply(data);
+                paintModal();
+                if (!done) {
+                    ensurePolling();
                 }
-                var timeout = parseInt(opt.getAttribute('data-timeout'), 10) || 900;
-                poll(Date.now() + (timeout + 120) * 1000);
             })
             .catch(function () {
-                setStatus('The search could not be started. Please try again.', 'error');
-                setBusy(false);
+                lastError = 'The search could not be started. Please try again.';
+                started = false;
+                paintModal();
             });
     }
 
-    runBtn.addEventListener('click', run);
+    // ------------------------------------------------------------------ open
 
-    if (!selectFirstAvailable()) {
-        setStatus('No reference assembly is installed on this server yet.', 'error');
-        runBtn.disabled = true;
+    function open(programNo) {
+        if (!cfg) {
+            return;       // boot found no job to screen
+        }
+        if (!modal) {
+            buildModal();
+        }
+        openProgram = programNo;
+        modal.classList.add('active');
+        paintModal();
+
+        if (result || lastError) {
+            return;           // already known, nothing to ask the server
+        }
+        if (polling) {
+            return;           // a search is already under way
+        }
+        if (!started) {
+            start();
+        }
     }
 
-    // An earlier result for this design, if there is one.
-    fetch('api/offtarget.php?job=' + encodeURIComponent(jobId), { cache: 'no-store' })
-        .then(function (r) { return r.json(); })
-        .then(function (data) {
-            if (data && (data.status === 'queued' || data.status === 'running')) {
-                var opt = selectedOption();
-                var timeout = parseInt(opt && opt.getAttribute('data-timeout'), 10) || 900;
-                apply(data);
-                poll(Date.now() + (timeout + 120) * 1000);
-                return;
-            }
-            apply(data);
-        })
-        .catch(function () { /* nothing cached, nothing to say */ });
+    window.PropegOffTarget = { open: open };
 
+    // A result from an earlier visit, or a search still running from one. Asked
+    // for once on load so the export block is populated for Print and Export
+    // CSV even if nobody opens a modal.
+    function resume() {
+        fetch('api/offtarget.php?job=' + encodeURIComponent(cfg.job), { cache: 'no-store' })
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                if (data && (data.status === 'queued' || data.status === 'running')) {
+                    started = true;
+                    apply(data);
+                    paintModal();
+                    ensurePolling();
+                    return;
+                }
+                apply(data);
+                paintModal();
+            })
+            .catch(function () { /* nothing cached, nothing to say */ });
+    }
+
+    function boot() {
+        cfg = window.propegOffTarget;
+        if (!cfg || !cfg.enabled || !cfg.job) {
+            cfg = null;
+            return;
+        }
+        resume();
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', boot);
+    } else {
+        boot();
     }
 }());

@@ -9,6 +9,10 @@
  *   - Form submit: writes a per-job result file and redirects to results.php.
  */
 
+// The off-target choice made on the design form is validated against the
+// assembly registry before it is recorded on the job.
+require_once __DIR__ . '/data/genomes.php';
+
 $query_dir = __DIR__ . '/query';
 if (!is_dir($query_dir)) {
     mkdir($query_dir, 0777, true);
@@ -110,6 +114,22 @@ $CCNNGG_model = isset($_POST['CCNNGG_model']) ? $_POST['CCNNGG_model'] : 'True';
 $Nick_Model = $_POST['Nick_Model'] ?? 'Off';
 $Nick_Distance_min = $_POST['Nick_Distance_min'] ?? '40';
 $Nick_Distance_max = $_POST['Nick_Distance_max'] ?? '100';
+
+// Off-target screening. Opted into on the design form, where the reference
+// assembly is chosen too; the search itself is started later from the results
+// page. The accession is settled here, once, so the results page and the API
+// cannot disagree about which genome this job belongs to. An accession the
+// registry does not know, or one whose files are not on this server, switches
+// the feature off rather than producing a button that can only fail.
+$Off_Target = ($_POST['Off_Target'] ?? 'False') === 'True';
+$Off_Target_Genome = preg_replace('/[^A-Za-z0-9_.]/', '', (string) ($_POST['Off_Target_Genome'] ?? ''));
+if ($Off_Target) {
+    $otGenome = $Off_Target_Genome !== '' ? propegGenome($Off_Target_Genome) : null;
+    if ($otGenome === null || propegGenomeLocalDir($Off_Target_Genome, __DIR__) === null) {
+        $Off_Target = false;
+        $Off_Target_Genome = '';
+    }
+}
 
 // Primer settings
 $Primer = $_POST['Primer'] ?? 'OsU3';
@@ -468,7 +488,14 @@ $responseData = [
     // Recorded so the off-target search can rebuild the Cas-OFFinder
     // pattern without re-reading the stored POST, which only exists
     // for jobs submitted through the async path.
-    'pam' => $PAM
+    'pam' => $PAM,
+    // The genome is fixed for the life of the job. api/offtarget.php reads it
+    // from here rather than from the request, so a client cannot search an
+    // assembly this design was not set up for.
+    'offtarget' => [
+        'enabled' => $Off_Target,
+        'genome' => $Off_Target_Genome,
+    ]
 ];
 
 $responseData['design_mode'] = $_POST['design_mode'] ?? 'pegrna';
