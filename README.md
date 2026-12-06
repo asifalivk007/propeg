@@ -73,6 +73,8 @@ propeg/
 │   ├── cleanup_jobs.php             # Retention sweep for query/ and PRIDICT2 CSVs
 │   ├── spawn.php                    # Shared helper for launching detached CLI workers
 │   ├── fetch_genome.sh              # Installs a reference assembly under genomes/
+│   ├── fetch_all_genomes.sh         # Installs every assembly in genome-sources.tsv
+│   ├── genome-sources.tsv           # Verified download URL per registry accession
 │   ├── offtarget_score.py           # CFD and MIT scoring of Cas-OFFinder hits
 │   └── offtarget_data/              # Published CFD weight tables, with provenance
 └── img/                             # UI assets and institutional logos
@@ -310,6 +312,38 @@ PATH (a quarter of the size; Cas-OFFinder reads plain FASTA just as well), and
 writes a `SOURCE.md` recording the URL and SHA-256. Assemblies are **not** in
 the repository — one runs from tens of megabytes to several gigabytes, deploys
 are a `git pull`, and this repository is public.
+
+To install every assembly in the registry at once, rather than one URL at a
+time:
+
+```bash
+conda install -c bioconda ucsc-fatotwobit     # before the first run
+tools/fetch_all_genomes.sh --list             # what would be fetched
+tools/fetch_all_genomes.sh                    # fetch it
+```
+
+`tools/fetch_all_genomes.sh` reads `tools/genome-sources.tsv`, one verified
+download URL per registry row, and hands each to `fetch_genome.sh`. An
+assembly already on disk is skipped, so an interrupted run resumes; a row that
+fails has its half-written folder removed and is reported at the end rather
+than stopping the rest. Give accessions as arguments to fetch only those.
+
+The whole set is 33 assemblies: ~15.2 GB downloaded and ~13.8 GB installed as
+`.2bit`, or ~55 GB left as FASTA. Bread wheat is a quarter of that on its own
+and needs about 18 GB free while it converts, since its FASTA and its `.2bit`
+coexist briefly.
+
+The `assembly` column in the TSV is there to be audited by eye: **nothing in
+PROpeg checks that the file inside `genomes/<accession>/` really is that
+accession**, and a folder named for one assembly holding another would make
+every reported coordinate wrong in a way nothing detects. Rows come from Ensembl
+Plants release-63, pinned rather than `current`, and from the NCBI GenBank
+assembly FTP for the crops that release does not carry -- chickpea, brinjal,
+pearl millet, finger millet, and the cultivated genomes of cotton and
+sugarcane. NCBI rows name the assembly NCBI designates the reference for that
+species and pin the version in the path, so both sources are equally fixed.
+Moving to a newer Ensembl release means re-checking every accession against
+that release's `species_EnsemblPlants.txt`.
 
 Which assemblies are offered is `data/genomes.php`, keyed by versioned INSDC
 accession so there is never a question of which rice or which wheat was

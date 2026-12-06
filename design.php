@@ -67,7 +67,7 @@ require_once __DIR__ . '/data/genomes.php';
                             </button>
                             <span style="position: relative; display: inline-block;">
                                 <i class="fas fa-question-circle"
-                                    onclick="showCustomTooltip(this, 'Rice acetolactate synthase OsALS (LOC4329450), W548L: codon 548 TGG to TTG, which confers resistance to ALS-inhibiting herbicides and is the edit Butt et al. made by prime editing in rice (Plant Biotechnol. J. 2020). Efficiency prediction is OFF here, because the 150 bp window leaves 76 bp upstream and 73 bp downstream of the edit and PRIDICT2.0 needs 99 bp on both sides.')"
+                                    onclick="showCustomTooltip(this, 'Prediction is OFF. Limited by minimum requirement of 99 bp upstream and downstream of the edit.')"
                                     style="color: var(--primary-color); cursor: pointer; font-size: 0.9em;"></i>
                             </span>
                         </span>
@@ -78,7 +78,7 @@ require_once __DIR__ . '/data/genomes.php';
                             </button>
                             <span style="position: relative; display: inline-block;">
                                 <i class="fas fa-question-circle"
-                                    onclick="showCustomTooltip(this, 'Rice betaine aldehyde dehydrogenase 2, OsBADH2 (LOC4345606), the fragrance gene: a 1 bp insertion in exon 7 that frameshifts the protein from codon 253, the knockout behind aromatic rice. Efficiency prediction is ON, with 111 bp on each side of the insertion point.')"
+                                    onclick="showCustomTooltip(this, 'Prediction is ON. Satisfied by over 99 bp upstream and downstream of the edit.')"
                                     style="color: var(--primary-color); cursor: pointer; font-size: 0.9em;"></i>
                             </span>
                         </span>

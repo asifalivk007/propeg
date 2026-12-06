@@ -1,0 +1,76 @@
+# tools/genome-sources.tsv
+#
+# One download URL per assembly in data/genomes.php, so a new install can
+# populate genomes/ without anyone having to look the URLs up again.
+#
+# Columns, tab-separated:
+#
+#     accession   assembly        url
+#
+# 'accession' is the key in propegGenomeRegistry(). 'assembly' is the name the
+# source itself gives that accession -- it is here so the pairing can be
+# audited by eye, because nothing in PROpeg checks that the file inside
+# genomes/<accession>/ really is that accession. A folder named for one
+# assembly holding another would make every reported coordinate wrong in a way
+# nothing detects, so the two columns must never be edited independently.
+#
+# URLs are pinned to Ensembl Plants release-63 rather than to 'current', so a
+# re-run next year installs the same assembly these coordinates were produced
+# against. When you move to a newer release, change the release number here and
+# re-check every accession against that release's species_EnsemblPlants.txt --
+# Ensembl does replace assemblies between releases, and the accession is what
+# must stay true, not the species name.
+#
+# Two sources, both pinned so a re-run installs the same bytes:
+#
+#   * Ensembl Plants release-63, for everything that release carries.
+#   * The NCBI GenBank assembly FTP, for the crops it does not -- chickpea,
+#     brinjal, pearl millet and finger millet are absent from release-63, and
+#     cotton and sugarcane are there only as a wild diploid progenitor and a
+#     wild cane, not as the cultivated genomes editing is done in. Each NCBI
+#     row is the assembly NCBI itself designates the reference genome for that
+#     species, and the version is pinned in the path (GCA_007990345.2, not
+#     'latest'), so these are as fixed as the Ensembl ones.
+#
+# The accession column stays unversioned, matching the keys in
+# data/genomes.php; the exact version lives in the URL.
+#
+# Verified on 2026-12-06: all 33 URLs returned HTTP 200, 15.2 GB of gzipped
+# FASTA in total.
+#
+# Used by tools/fetch_all_genomes.sh. Each row is also a valid pair of
+# arguments to tools/fetch_genome.sh on its own.
+
+GCA_001433935	IRGSP-1.0	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/oryza_sativa/dna/Oryza_sativa.IRGSP-1.0.dna.toplevel.fa.gz
+GCA_000004655	ASM465v1	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/oryza_indica/dna/Oryza_indica.ASM465v1.dna.toplevel.fa.gz
+GCA_000001735	TAIR10	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/arabidopsis_thaliana/dna/Arabidopsis_thaliana.TAIR10.dna.toplevel.fa.gz
+GCA_902167145	Zm-B73-REFERENCE-NAM-5.0	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/zea_mays/dna/Zea_mays.Zm-B73-REFERENCE-NAM-5.0.dna.toplevel.fa.gz
+GCA_900519105	IWGSC	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/triticum_aestivum/dna/Triticum_aestivum.IWGSC.dna.toplevel.fa.gz
+GCA_904849725	MorexV3_pseudomolecules_assembly	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/hordeum_vulgare/dna/Hordeum_vulgare.MorexV3_pseudomolecules_assembly.dna.toplevel.fa.gz
+GCA_000003195	Sorghum_bicolor_NCBIv3	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/sorghum_bicolor/dna/Sorghum_bicolor.Sorghum_bicolor_NCBIv3.dna.toplevel.fa.gz
+GCA_000188115	SL4.0	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/solanum_lycopersicum_gca000188115v5cm/dna/Solanum_lycopersicum_gca000188115v5cm.SL4.0.dna.toplevel.fa.gz
+GCA_000226075	SolTub_3.0	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/solanum_tuberosum/dna/Solanum_tuberosum.SolTub_3.0.dna.toplevel.fa.gz
+GCA_000309985	Brapa_1.0	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/brassica_rapa/dna/Brassica_rapa.Brapa_1.0.dna.toplevel.fa.gz
+GCA_000741045	Vradiata_ver6	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/vigna_radiata/dna/Vigna_radiata.Vradiata_ver6.dna.toplevel.fa.gz
+GCA_005286985	Setaria_viridis_v2.0	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/setaria_viridis/dna/Setaria_viridis.Setaria_viridis_v2.0.dna.toplevel.fa.gz
+GCA_904845865	Musa_acuminata_v2	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/musa_acuminata/dna/Musa_acuminata.Musa_acuminata_v2.dna.toplevel.fa.gz
+GCA_001659605	M.esculenta_v8	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/manihot_esculenta/dna/Manihot_esculenta.M.esculenta_v8.dna.toplevel.fa.gz
+GCA_000004515	Glycine_max_v2.1	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/glycine_max/dna/Glycine_max.Glycine_max_v2.1.dna.toplevel.fa.gz
+GCA_000340665	C.cajan_V1.1	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/cajanus_cajan_gca000340665v2gb/dna/Cajanus_cajan_gca000340665v2gb.C.cajan_V1.1.dna.toplevel.fa.gz
+GCA_000499845	PhaVulg1_0	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/phaseolus_vulgaris/dna/Phaseolus_vulgaris.PhaVulg1_0.dna.toplevel.fa.gz
+GCA_004118075	ASM411807v2	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/vigna_unguiculata_gca004118075v2rs/dna/Vigna_unguiculata_gca004118075v2rs.ASM411807v2.dna.toplevel.fa.gz
+GCA_003086295	arahy.Tifrunner.gnm2.J5K5	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/arachis_hypogaea/dna/Arachis_hypogaea.arahy.Tifrunner.gnm2.J5K5.dna.toplevel.fa.gz
+GCA_003473485	MtrunA17r5.0_ANR	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/medicago_truncatula/dna/Medicago_truncatula.MtrunA17r5.0_ANR.dna.toplevel.fa.gz
+GCA_018703725	ASM1870372v1	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/brassica_juncea/dna/Brassica_juncea.ASM1870372v1.dna.toplevel.fa.gz
+GCA_000751015	AST_PRJEB5043_v1	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/brassica_napus/dna/Brassica_napus.AST_PRJEB5043_v1.dna.toplevel.fa.gz
+GCA_000512975	S_indicum_v1.0	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/sesamum_indicum/dna/Sesamum_indicum.S_indicum_v1.0.dna.toplevel.fa.gz
+GCA_007990345	Ghirsutumvar_TM1_v3.0	https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/007/990/345/GCA_007990345.2_Ghirsutumvar_TM1_v3.0/GCA_007990345.2_Ghirsutumvar_TM1_v3.0_genomic.fna.gz
+GCA_000512255	ASM51225v2	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/capsicum_annuum/dna/Capsicum_annuum.ASM51225v2.dna.toplevel.fa.gz
+GCA_000004075	ASM407v2	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/cucumis_sativus/dna/Cucumis_sativus.ASM407v2.dna.toplevel.fa.gz
+GCA_030704535	ASM3070453v1	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/vitis_vinifera/dna/Vitis_vinifera.ASM3070453v1.dna.toplevel.fa.gz
+GCA_060231685	POJ2878_1.0	https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/060/231/685/GCA_060231685.1_POJ2878_1.0/GCA_060231685.1_POJ2878_1.0_genomic.fna.gz
+GCA_000005505	Brachypodium_distachyon_v3.0	https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/release-63/fasta/brachypodium_distachyon/dna/Brachypodium_distachyon.Brachypodium_distachyon_v3.0.dna.toplevel.fa.gz
+GCA_000331145	Cicar.CDCFrontier_v2.0	https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/000/331/145/GCA_000331145.2_Cicar.CDCFrontier_v2.0/GCA_000331145.2_Cicar.CDCFrontier_v2.0_genomic.fna.gz
+GCA_054833465	ASM5483346v1	https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/054/833/465/GCA_054833465.1_ASM5483346v1/GCA_054833465.1_ASM5483346v1_genomic.fna.gz
+GCA_963924085	AwK_v01	https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/963/924/085/GCA_963924085.1_AwK_v01/GCA_963924085.1_AwK_v01_genomic.fna.gz
+GCA_032690845	Eleusine_coracana_v1.0	https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/032/690/845/GCA_032690845.1_Eleusine_coracana_v1.0/GCA_032690845.1_Eleusine_coracana_v1.0_genomic.fna.gz
