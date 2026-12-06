@@ -127,7 +127,11 @@
                         count together with <strong>CFD</strong> and <strong>MIT</strong> specificity scores. The first
                         click does the work for every design in the job, so the others open at once. A perfect
                         match is normally your own target, so perfect matches are counted separately and excluded from
-                        both scores. Sites are found by sequence similarity alone and are not experimentally verified;
+                        both scores. A <strong>PE3b</strong> nicking sgRNA is the exception: it is designed against the
+                        edited allele, so its spacer spans the edit and is absent from the unedited reference. Having
+                        no perfect match is the expected result for it, and its summary row says so rather than
+                        reporting a missing target. Sites are found by sequence similarity alone and are not
+                        experimentally verified;
                         prime editing also needs the PBS to anneal at the nicked site, so these are an upper bound on
                         risk rather than predicted edits. Print Results and Export CSV both carry the full screen for
                         the whole job.</li>

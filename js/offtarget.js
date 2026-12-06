@@ -116,6 +116,23 @@
         return (q.perfect_matches || 0) === 0;
     }
 
+    /**
+     * A PE3b nicking sgRNA is designed against the EDITED allele: its spacer
+     * spans the edit, so it is absent from an unedited reference by
+     * construction. For it, no perfect match is the expected result and not
+     * the failed search noOnTarget is written to catch -- so it is neither
+     * flagged nor stripped of its scores. The aggregate excludes perfect
+     * matches anyway, so the numbers mean the same thing with or without one.
+     * Only a guide whose every use is PE3b qualifies; a spacer that also
+     * serves as a pegRNA or PE3 guide somewhere must still be in the genome.
+     */
+    function pe3bOnly(q) {
+        var uses = q.uses || [];
+        return uses.length > 0 && uses.every(function (u) {
+            return (u.role || '').indexOf('PE3b') === 0;
+        });
+    }
+
     function summaryTable(res, queries, scope) {
         var maxMm = res.max_mismatches || 4;
         var columns = 7 + maxMm;
@@ -130,13 +147,17 @@
         var body = '';
         queries.forEach(function (q, idx) {
             var on = onTargetSite(q);
-            var missing = noOnTarget(q);
+            var edited = pe3bOnly(q);
+            var missing = noOnTarget(q) && !edited;
             var row = '<tr' + (missing ? ' class="ot-nohit"' : '') + '>'
                 + '<td>' + (idx + 1) + '</td>'
                 + '<td class="ot-seq">' + escapeHtml(q.spacer) + '</td>'
                 + '<td>' + escapeHtml(describeUses(q.uses)) + '</td>'
-                + '<td>' + (on ? escapeHtml(siteLabel(on)) : 'not found') + '</td>'
-                + '<td>' + q.perfect_matches + '</td>';
+                + '<td>' + (on ? escapeHtml(siteLabel(on))
+                    : (edited ? 'n/a &ndash; edited allele' : 'not found')) + '</td>'
+                // A PE3b guide has no perfect match to count, so a bare 0
+                // would read as a measurement rather than as "not applicable".
+                + '<td>' + (edited && q.perfect_matches === 0 ? 'n/a' : q.perfect_matches) + '</td>';
             for (var m = 1; m <= maxMm; m++) {
                 row += '<td>' + (q.counts[String(m)] || 0) + '</td>';
             }
@@ -157,7 +178,12 @@
             + '<h4>Guide ' + (idx + 1) + ': <span class="ot-seq">' + escapeHtml(q.spacer) + '</span> '
             + '<span class="offtarget-uses">' + escapeHtml(uses) + '</span></h4>';
 
-        if (noOnTarget(q)) {
+        if (noOnTarget(q) && pe3bOnly(q)) {
+            html += '<p class="offtarget-note">A PE3b nicking sgRNA is designed against the '
+                + 'edited allele, so its spacer spans the edit and is absent from the unedited '
+                + 'reference. Having no perfect match here is the expected result, not a failed '
+                + 'search; the sites below are genuine near-matches elsewhere in the genome.</p>';
+        } else if (noOnTarget(q)) {
             html += '<p class="offtarget-warning"><strong>The on-target site was not found.</strong> '
                 + 'This spacer is taken from the sequence you submitted, so it should match this '
                 + 'assembly exactly once. It did not, which usually means the assembly is not the '
