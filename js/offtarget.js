@@ -190,7 +190,7 @@
         html += '<table><thead>'
             + caption('Off-target sites — ' + label + (uses ? ' (' + uses + ')' : ''), 9)
             + '<tr>'
-            + '<th>Sequence name</th><th>Position (1-based)</th><th>Strand</th>'
+            + '<th>Chromosome / scaffold</th><th>Position (1-based)</th><th>Strand</th>'
             + '<th>Site (mismatches in red, PAM in green)</th><th>Mismatches</th>'
             + '<th>Mismatch positions</th><th>In seed</th><th>CFD</th><th>MIT</th>'
             + '</tr></thead><tbody>' + rows + '</tbody></table>';

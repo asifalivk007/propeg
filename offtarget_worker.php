@@ -291,8 +291,13 @@ function otPreparePoclCache(string $queryDir): void
     if ($home !== false && $home !== '' && is_dir($home) && is_writable($home)) {
         return;                       // pocl's default location will work
     }
-    foreach ([sys_get_temp_dir() . '/propeg-pocl-cache', $queryDir . '/.pocl-cache'] as $dir) {
-        if ((is_dir($dir) || @mkdir($dir, 0777, true)) && is_writable($dir)) {
+    // Inside the application first, and private. A world-writable path such as
+    // /tmp/<fixed name> can be pre-created by any local user, and the loader
+    // would then execute compiled kernels out of a directory someone else
+    // controls. The dot keeps it out of the retention sweep, which skips
+    // dot-files; /tmp is only the fallback for a read-only deployment.
+    foreach ([$queryDir . '/.pocl-cache', sys_get_temp_dir() . '/propeg-pocl-cache'] as $dir) {
+        if ((is_dir($dir) || @mkdir($dir, 0700, true)) && is_writable($dir)) {
             putenv('POCL_CACHE_DIR=' . $dir);
             return;
         }

@@ -424,8 +424,7 @@ require_once __DIR__ . '/data/genomes.php';
                         mismatch is most disruptive. CFD (Doench <em>et al.</em> 2016) and MIT
                         (Hsu <em>et al.</em> 2013) were calibrated for SpCas9 nuclease in human
                         cells; they rank candidate guides, they do not predict editing rates in a
-                        plant. Sites are found by sequence similarity alone and have not been
-                        verified experimentally.
+                        plant.
                     </p>
                 </div>
             </div>
