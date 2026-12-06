@@ -67,7 +67,7 @@ require_once __DIR__ . '/data/genomes.php';
                             </button>
                             <span style="position: relative; display: inline-block;">
                                 <i class="fas fa-question-circle"
-                                    onclick="showCustomTooltip(this, 'Prediction is OFF. Limited by minimum requirement of 99 bp upstream and downstream of the edit.')"
+                                    onclick="showCustomTooltip(this, 'Rice acetolactate synthase OsALS (LOC4329450), W548L: codon 548 TGG to TTG, which confers resistance to ALS-inhibiting herbicides and is the edit Butt et al. made by prime editing in rice (Plant Biotechnol. J. 2020). Efficiency prediction is OFF here, because the 150 bp window leaves 76 bp upstream and 73 bp downstream of the edit and PRIDICT2.0 needs 99 bp on both sides.')"
                                     style="color: var(--primary-color); cursor: pointer; font-size: 0.9em;"></i>
                             </span>
                         </span>
@@ -78,7 +78,7 @@ require_once __DIR__ . '/data/genomes.php';
                             </button>
                             <span style="position: relative; display: inline-block;">
                                 <i class="fas fa-question-circle"
-                                    onclick="showCustomTooltip(this, 'Prediction is ON. Satisfied by over 99 bp upstream and downstream of the edit.')"
+                                    onclick="showCustomTooltip(this, 'Rice betaine aldehyde dehydrogenase 2, OsBADH2 (LOC4345606), the fragrance gene: a 1 bp insertion in exon 7 that frameshifts the protein from codon 253, the knockout behind aromatic rice. Efficiency prediction is ON, with 111 bp on each side of the insertion point.')"
                                     style="color: var(--primary-color); cursor: pointer; font-size: 0.9em;"></i>
                             </span>
                         </span>
@@ -366,25 +366,26 @@ require_once __DIR__ . '/data/genomes.php';
                         whichever design you want to check on the results page.
                     </p>
 
-                    <div class="param-item param-item-inline">
-                        <label for="off-target">Screen designs for off-target sites</label>
-                        <div style="display:flex; align-items:center; gap:18px;">
-                            <input type="checkbox" name="Off_Target" value="True" id="off-target"
-                                <?php echo $otAny ? '' : 'disabled'; ?>>
-                            <span id="off-target-genome-wrap"
-                                style="display:none; align-items:center; gap:8px; white-space:nowrap;">
-                                <label for="off-target-genome" style="margin:0;">Reference assembly:</label>
-                                <select name="Off_Target_Genome" id="off-target-genome" class="layui-input"
-                                    style="width:auto; min-width:280px;">
-                                    <?php foreach ($otGenomes as $otAcc => $otG): ?>
-                                        <option value="<?php echo htmlspecialchars($otAcc); ?>"<?php echo $otG['available'] ? '' : ' disabled'; ?>><?php
-                                            echo htmlspecialchars($otG['common'] . ' — ' . $otG['species']);
-                                            echo $otG['available'] ? '' : ' (not installed on this server)';
-                                        ?></option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </span>
-                        </div>
+                    <label class="offtarget-toggle" for="off-target">
+                        <input type="checkbox" name="Off_Target" value="True" id="off-target"
+                            <?php echo $otAny ? '' : 'disabled'; ?>>
+                        <span class="offtarget-toggle-text">
+                            <strong>Screen designs for off-target sites</strong>
+                            <small>Adds an Off-Target Analysis button to every design on the results
+                                page. The search runs when you ask for it there, not during the design.</small>
+                        </span>
+                    </label>
+
+                    <div id="off-target-genome-wrap" class="offtarget-genome-row" style="display:none;">
+                        <label for="off-target-genome">Reference assembly</label>
+                        <select name="Off_Target_Genome" id="off-target-genome">
+                            <?php foreach ($otGenomes as $otAcc => $otG): ?>
+                                <option value="<?php echo htmlspecialchars($otAcc); ?>"<?php echo $otG['available'] ? '' : ' disabled'; ?>><?php
+                                    echo htmlspecialchars($otG['common'] . ' — ' . $otG['species']);
+                                    echo $otG['available'] ? '' : ' (not installed on this server)';
+                                ?></option>
+                            <?php endforeach; ?>
+                        </select>
                     </div>
                     <?php if (!$otAny): ?>
                         <p class="offtarget-caveat">
@@ -400,7 +401,7 @@ require_once __DIR__ . '/data/genomes.php';
                             var sel = document.getElementById('off-target-genome');
                             if (cb && wrap) {
                                 var sync = function () {
-                                    wrap.style.display = cb.checked ? 'inline-flex' : 'none';
+                                    wrap.style.display = cb.checked ? 'flex' : 'none';
                                 };
                                 cb.addEventListener('change', sync);
                                 sync();
@@ -495,12 +496,88 @@ require_once __DIR__ . '/data/genomes.php';
         line-height: 1.5;
     }
 
+    /* This tab holds prose rather than a column of controls, so nothing is
+       capped to a measure or parked in the half-width grid the parameter rows
+       use: the text runs the full width of the panel. */
     .offtarget-blurb {
         color: #475569;
         font-size: 0.95rem;
-        line-height: 1.55;
-        margin: 0 0 1.1rem;
-        max-width: 72ch;
+        line-height: 1.6;
+        margin: 0 0 1.2rem;
+    }
+
+    /* The whole row is the label, so the text is clickable too and the control
+       is not a 16 px box floating in the middle of the panel. */
+    .offtarget-toggle {
+        display: flex;
+        align-items: flex-start;
+        gap: 14px;
+        margin: 0 0 14px;
+        padding: 14px 16px;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        background: #fff;
+        cursor: pointer;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .offtarget-toggle:hover {
+        border-color: var(--primary-color, #034078);
+        box-shadow: 0 1px 4px rgba(3, 64, 120, 0.08);
+    }
+
+    .offtarget-toggle input[type="checkbox"] {
+        flex: 0 0 auto;
+        width: 22px;
+        height: 22px;
+        margin: 1px 0 0;
+        accent-color: var(--primary-color, #034078);
+        cursor: pointer;
+    }
+
+    .offtarget-toggle input[type="checkbox"]:disabled {
+        cursor: not-allowed;
+    }
+
+    .offtarget-toggle-text {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+    }
+
+    .offtarget-toggle-text strong {
+        font-weight: 600;
+        color: var(--text-primary, #0f172a);
+    }
+
+    .offtarget-toggle-text small {
+        color: #64748b;
+        font-size: 0.85rem;
+        line-height: 1.45;
+    }
+
+    .offtarget-genome-row {
+        align-items: center;
+        gap: 12px;
+        margin: 0 0 4px;
+        padding: 0 16px;
+    }
+
+    .offtarget-genome-row label {
+        margin: 0;
+        font-weight: 500;
+        white-space: nowrap;
+    }
+
+    .offtarget-genome-row select {
+        flex: 1 1 auto;
+        min-width: 240px;
+        max-width: 560px;
+        padding: 8px 10px;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        font-size: 0.92rem;
+        background: #fff;
     }
 
     /* The caveats belong with the decision to switch screening on, which is
@@ -508,10 +585,9 @@ require_once __DIR__ . '/data/genomes.php';
     .offtarget-caveat {
         color: #64748b;
         font-size: 0.85rem;
-        line-height: 1.5;
-        margin: 1.2rem 0 0;
-        max-width: 78ch;
-        border-left: 3px solid #e2e8f0;
+        line-height: 1.55;
+        margin: 1.3rem 0 0;
+        border-left: 3px solid #cbd5e1;
         padding-left: 0.9rem;
     }
 </style>

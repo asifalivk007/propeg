@@ -33,10 +33,23 @@
                     <li><strong>One sequence per run:</strong> PROpeg designs a single target at a time. Provide one
                         wildtype and one edited sequence; uploaded files must contain a single sequence. Batch /
                         multi-FASTA input is not supported.</li>
-                    <li><strong>Load Example 1:</strong> Auto-fills sequences where machine-learning efficiency
-                        prediction is <strong>OFF</strong> due to insufficient flanking context (less than 99 bp).</li>
-                    <li><strong>Load Example 2:</strong> Auto-fills sequences where prediction is <strong>ON</strong>
-                        because it satisfies the 99 bp upstream and downstream requirement.</li>
+                    <li><strong>Load Example 1 &mdash; rice <em>OsALS</em> W548L:</strong> 150 bp of
+                        <em>Oryza sativa</em> acetolactate synthase (LOC4329450, NC_089036.1 chromosome 2), with
+                        codon 548 changed TGG&nbsp;&rarr;&nbsp;TTG, which confers resistance to ALS-inhibiting
+                        herbicides. It is the edit
+                        <a href="https://doi.org/10.1111/pbi.13399" target="_blank">Butt <em>et al.</em> made by prime
+                        editing in rice</a> (<em>Plant Biotechnology Journal</em> <strong>18</strong>,
+                        2370&ndash;2372, 2020). Machine-learning efficiency prediction is <strong>OFF</strong> for
+                        this one: the
+                        window leaves 76 bp upstream and 73 bp downstream of the edit, under the 99 bp PRIDICT2.0
+                        requires.</li>
+                    <li><strong>Load Example 2 &mdash; rice <em>OsBADH2</em> 1 bp insertion:</strong> 222 bp of
+                        <em>Oryza sativa</em> betaine aldehyde dehydrogenase 2 (LOC4345606, chromosome 8), the
+                        fragrance gene. The single inserted base sits in exon 7 &mdash; the exon carrying the natural
+                        <em>badh2.1</em> aroma allele &mdash; and frameshifts the protein from codon 253, stopping it
+                        at 255 residues instead of 503. A knockout, where Example 1 is a substitution, since prime
+                        editing makes both. Prediction is <strong>ON</strong>, with 111 bp on each side of the
+                        insertion point.</li>
                 </ul>
                 <div class="info-notice"
                     style="background-color: #e6f7ff; border-left: 4px solid var(--primary-color); padding: 10px 15px; margin-top: 15px;">

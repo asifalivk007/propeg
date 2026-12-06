@@ -110,21 +110,57 @@ function initializeLoadExample() {
 
     if (loadExample1Btn && wildtypeSequence && editedSequence) {
         loadExample1Btn.addEventListener('click', function () {
-            // Example sequences from pegfinder - ACTB gene with G>A substitution
-            wildtypeSequence.value = 'GCAACTGGGATGATATGGAGAAGATCTGGCATCACACCTTCTACAACGAGCTCCGTGTGGCCCCGGAGGAGCACCCCGTCCTCCTCACCGAGGCTCCTCTCAACCCCAAGGCCAATCGTGAGAAGATGACCCAGATCATGTTTGAGACCTT';
-            editedSequence.value = 'GCAACTGGGATGATATGGAGAAGATCTGGCATCACACCTTCTACAACGAGCTCCGTGTGGCCCCGAAGGAGCACCCCGTCCTCCTCACCGAGGCTCCTCTCAACCCCAAGGCCAATCGTGAGAAGATGACCCAGATCATGTTTGAGACCTT';
+            // Rice acetolactate synthase, OsALS / LOC4329450 (GeneID 4329450).
+            // NC_089036.1 (chr 2, + strand) 18,699,122-18,699,271; the edited
+            // base is 18,699,198. W548L, codon 548 TGG -> TTG: resistance to
+            // ALS-inhibiting herbicides, and the exact edit Butt et al. made by
+            // prime editing in rice -- Plant Biotechnol. J. 18, 2370-2372 (2020),
+            // doi:10.1111/pbi.13399. Resistance has been shown for bispyribac-
+            // sodium and pyroxsulam; the broad imidazolinone tolerance reported
+            // for this codon belongs to W548M, not W548L, so it is not claimed
+            // here.
+            //
+            // 150 bp with 76 bp upstream and 73 bp downstream of the edit, so
+            // PRIDICT2.0 is deliberately OFF here -- it needs 99 bp on both
+            // sides. This is the example that shows what the tool does without
+            // an efficiency score.
+            wildtypeSequence.value = 'GCATTGATCCGCATTGAGAACCTCCCTGTGAAGGTGATGGTGTTGAACAACCAACATTTGGGTATGGTGGTGCAATGGGAGGATAGGTTTTACAAGGCGAATAGGGCGCATACATACTTGGGCAACCCGGAATGTGAGAGCGAGATATAT';
+            editedSequence.value = 'GCATTGATCCGCATTGAGAACCTCCCTGTGAAGGTGATGGTGTTGAACAACCAACATTTGGGTATGGTGGTGCAATTGGAGGATAGGTTTTACAAGGCGAATAGGGCGCATACATACTTGGGCAACCCGGAATGTGAGAGCGAGATATAT';
 
-            if (typeof showSuccess === 'function') showSuccess('Example 1 sequences loaded successfully!');
+            if (typeof showSuccess === 'function') showSuccess('Example 1 loaded: rice OsALS W548L');
         });
     }
 
     if (loadExample2Btn && wildtypeSequence && editedSequence) {
         loadExample2Btn.addEventListener('click', function () {
-            // PRIDICT prediction sequences meeting 99bp threshold
-            wildtypeSequence.value = 'GCCTGGAGGTGTCTGGGTCCCTCCCCCACCCGACTACTTCACTCTCTGTCCTCTCTGCCCAGGAGCCCAGGATGTGCGAGTTCAAGTGGCTACGGCCGAGGTGCGAGGCCAGCTCGGGGGCACCGTGGAGCTGCCGTGCCACCTGCTGCCACCTGTTCCTGGACTGTACATCTCCCTGGTGACCTGGCAGCGCCCAGATGCACCTGCGAACCACCAGAATGTGGCCGC';
-            editedSequence.value = 'GCCTGGAGGTGTCTGGGTCCCTCCCCCACCCGACTACTTCACTCTCTGTCCTCTCTGCCCAGGAGCCCAGGATGTGCGAGTTCAAGTGGCTACGGCCGACGTGCGAGGCCAGCTCGGGGGCACCGTGGAGCTGCCGTGCCACCTGCTGCCACCTGTTCCTGGACTGTACATCTCCCTGGTGACCTGGCAGCGCCCAGATGCACCTGCGAACCACCAGAATGTGGCCGC';
+            // Rice betaine aldehyde dehydrogenase 2, OsBADH2 / LOC4345606
+            // (GeneID 4345606) -- the fragrance gene: losing it is what makes
+            // basmati and jasmine rice aromatic.
+            //
+            // A 1 bp insertion (C) in exon 7, the exon that carries the natural
+            // badh2.1 fragrance allele. It goes in before CDS nt 757, frameshifting
+            // from codon 253 and stopping the protein at 255 residues instead of
+            // 503 -- a knockout, where Example 1 is a substitution. Residues
+            // 1-252 are untouched, and C differs from both neighbouring bases, so
+            // there is only one way to read the edit.
+            //
+            // The site was chosen by measurement, not convenience: of four
+            // unambiguous single-base insertions in this exon with a nick within
+            // 12 bp, this one scores highest (PRIDICT2.0 75%, against 35-58% for
+            // the others) and yields two programs rather than one.
+            //
+            // Chromosome 8 in either assembly, but they number the bases
+            // differently: NC_089042.1 (ASM3414082v1) 20,519,911-20,520,132,
+            // and 20,382,772-20,382,993 in IRGSP-1.0 / GCA_001433935, which is
+            // the assembly the off-target search uses. The window occurs once
+            // in IRGSP-1.0, so the screen returns exactly one perfect match.
+            //
+            // 222 bp wildtype, 223 bp edited, with 111 bp on each side of the
+            // insertion point, so PRIDICT2.0 scoring is ON.
+            wildtypeSequence.value = 'CCCCATCAATGGAAATGATATTCCTCTCAATACATGGTTTATGTTTTCTGTTAGGTTGCATTTACTGGGAGTTATGAAACTGGTAAAAAGATTATGGCTTCAGCTGCTCCTATGGTTAAGGTTTGTTTCCAAATTTCTGTGGATATTTTTTGTTCTCTTTCTACTAACTCTCTATTATCAATTCTCAATGTTGTCCTTTTCTTTTAACTCCTTTACTTTTTA';
+            editedSequence.value = 'CCCCATCAATGGAAATGATATTCCTCTCAATACATGGTTTATGTTTTCTGTTAGGTTGCATTTACTGGGAGTTATGAAACTGGTAAAAAGATTATGGCTTCAGCTGCTCCTCATGGTTAAGGTTTGTTTCCAAATTTCTGTGGATATTTTTTGTTCTCTTTCTACTAACTCTCTATTATCAATTCTCAATGTTGTCCTTTTCTTTTAACTCCTTTACTTTTTA';
 
-            if (typeof showSuccess === 'function') showSuccess('Example 2 sequences loaded successfully!');
+            if (typeof showSuccess === 'function') showSuccess('Example 2 loaded: rice OsBADH2 1 bp insertion');
         });
     }
 }
