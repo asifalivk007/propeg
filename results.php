@@ -833,6 +833,23 @@ $designModeTitle = $modeTitles[$designMode ?? 'pegrna'] ?? 'pegRNA';
             background: #fefce8;
         }
 
+        /* A guide whose own target was not found. Marked in the table as well
+           as called out in prose, because the row's 'n/a' scores are easy to
+           skim past. */
+        .offtarget-body .ot-nohit td {
+            background: #fef2f2;
+        }
+
+        .offtarget-body .offtarget-warning {
+            margin: 10px 0;
+            padding: 10px 12px;
+            border-left: 3px solid #b91c1c;
+            background: #fef2f2;
+            color: #7f1d1d;
+            font-size: 0.86rem;
+            line-height: 1.5;
+        }
+
         .offtarget-note {
             margin: 12px 0 0;
             font-size: 0.82rem;

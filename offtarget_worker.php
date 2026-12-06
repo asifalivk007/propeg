@@ -270,36 +270,62 @@ function otLocateCasOffinder(array &$searched = null): ?string
 }
 
 /**
- * Make a conda-installed OpenCL runtime visible to the child process.
+ * Give the OpenCL runtime somewhere to cache its compiled kernels.
  *
- * `conda install pocl` writes its ICD to <prefix>/etc/OpenCL/vendors, and the
- * loader only reads that directory when OCL_ICD_VENDORS says so -- which the
- * activate script does and a web server does not. Without this, a perfectly
- * good bioconda install of cas-offinder plus pocl reports no OpenCL device
- * when run from PHP, and the cause is invisible.
- *
- * It is set only when the host has no ICD of its own, because the variable
- * REPLACES the loader's default search path rather than adding to it: on a
- * box where `apt install pocl-opencl-icd` has already put an ICD in
- * /etc/OpenCL/vendors, pointing it at a conda prefix would hide the runtime
- * that works. An operator who has set OCL_ICD_VENDORS keeps their value.
+ * pocl builds its kernels at run time and caches them under $HOME/.cache. The
+ * user a web server runs as usually has no writable home -- Debian gives
+ * www-data /var/www, and a systemd unit may give it none at all -- and when
+ * the cache cannot be created pocl can fail to build the kernel while
+ * cas-offinder still exits 0 and writes an empty result file. The search then
+ * reports success having found nothing, not even the on-target, which is the
+ * hardest kind of failure to notice: the scores come out as a flawless 100.
+ * Running the same command by hand as a normal user works, which is what
+ * makes it confusing. Pointing the cache somewhere writable avoids the class.
  */
-function otPrepareOpenClEnv(string $binary): void
+function otPreparePoclCache(string $queryDir): void
 {
-    if (DIRECTORY_SEPARATOR === '\\' || getenv('OCL_ICD_VENDORS')) {
+    if (DIRECTORY_SEPARATOR === '\\' || getenv('POCL_CACHE_DIR')) {
         return;
     }
-    if (glob('/etc/OpenCL/vendors/*.icd')) {
-        return;                      // the system already offers a runtime
+    $home = getenv('HOME');
+    if ($home !== false && $home !== '' && is_dir($home) && is_writable($home)) {
+        return;                       // pocl's default location will work
+    }
+    foreach ([sys_get_temp_dir() . '/propeg-pocl-cache', $queryDir . '/.pocl-cache'] as $dir) {
+        if ((is_dir($dir) || @mkdir($dir, 0777, true)) && is_writable($dir)) {
+            putenv('POCL_CACHE_DIR=' . $dir);
+            return;
+        }
+    }
+}
+
+/**
+ * The ICD directory of the conda prefix the binary lives in, if it has one.
+ *
+ * `conda install pocl` writes its ICD to <prefix>/etc/OpenCL/vendors, which
+ * the loader reads only when OCL_ICD_VENDORS points there -- the activate
+ * script sets it, a web server does not. This does not set anything: the
+ * default search path is tried first and this is the fallback, because
+ * OCL_ICD_VENDORS REPLACES that path rather than adding to it, and a host
+ * with a working runtime in /etc/OpenCL/vendors must keep using it.
+ *
+ * Which of the two works cannot be decided by looking. A system ICD can be
+ * present and still yield no device -- an installed pocl whose library does
+ * not load on this architecture, say -- so the caller asks the binary what it
+ * can see, and only falls back here when the answer is nothing. An operator
+ * who has set OCL_ICD_VENDORS keeps their value either way.
+ */
+function otCondaIcdDir(string $binary): ?string
+{
+    if (DIRECTORY_SEPARATOR === '\\' || getenv('OCL_ICD_VENDORS')) {
+        return null;
     }
     $real = @realpath($binary);
     if ($real === false) {
-        return;
+        return null;
     }
     $vendors = dirname(dirname($real)) . '/etc/OpenCL/vendors';
-    if (glob($vendors . '/*.icd')) {
-        putenv('OCL_ICD_VENDORS=' . $vendors);
-    }
+    return glob($vendors . '/*.icd') ? $vendors : null;
 }
 
 /**
@@ -338,7 +364,7 @@ if ($binary === null) {
     otFail('Cas-OFFinder is not installed on this server, so no genome search can be run.');
 }
 
-otPrepareOpenClEnv($binary);
+otPreparePoclCache($queryDir);
 
 // Found is not the same as runnable. A wrapper script pointing at a binary
 // the web server may not read answers with a shell error, and calling that
@@ -354,6 +380,20 @@ if ($banner === []) {
 }
 
 $device = otSelectDevice($banner);
+if ($device === null) {
+    // Nothing on the default ICD search path. If the binary sits in a conda
+    // prefix that ships its own runtime, point at that and ask again. This is
+    // the common shape on a server: the operator's shell has conda active and
+    // sees a device, the web server user has neither and sees none.
+    $vendors = otCondaIcdDir($binary);
+    if ($vendors !== null) {
+        putenv('OCL_ICD_VENDORS=' . $vendors);
+        error_log('PROpeg off-target: no OpenCL device on the default ICD path; '
+            . 'retrying with OCL_ICD_VENDORS=' . $vendors);
+        $banner = otCasOffinderBanner($binary, $rawBanner);
+        $device = $banner === [] ? null : otSelectDevice($banner);
+    }
+}
 if ($device === null) {
     error_log('PROpeg off-target: ' . $binary . ' lists no OpenCL device'
         . ' (OCL_ICD_VENDORS=' . (getenv('OCL_ICD_VENDORS') ?: 'unset') . '). It printed: '
@@ -477,6 +517,32 @@ if ($code !== 0 || !is_file($rawFile)) {
     otFail('The genome search failed to run.' . ($detail !== '' ? ' ' . $detail : ''));
 }
 
+// Exit code 0 is not the same as a result. A spacer taken from the submitted
+// target matches the genome by construction, so an empty file means the search
+// did not really run -- and nothing downstream can tell the difference between
+// that and a guide with no off-targets. Record it where whoever installed this
+// will look; the results page says the same thing to the reader.
+$rawHits = 0;
+if (($fh = @fopen($rawFile, 'r')) !== false) {
+    while (fgets($fh) !== false) {
+        $rawHits++;
+    }
+    fclose($fh);
+}
+if ($rawHits === 0) {
+    error_log('PROpeg off-target: ' . $binary . ' (device ' . $device . ') found nothing for job '
+        . $jobId . ' against ' . $accession . ', not even an on-target match. '
+        . 'OCL_ICD_VENDORS=' . (getenv('OCL_ICD_VENDORS') ?: 'unset')
+        . ', POCL_CACHE_DIR=' . (getenv('POCL_CACHE_DIR') ?: 'unset')
+        . ', HOME=' . (getenv('HOME') ?: 'unset')
+        . '. Check the same command as the web server user; an OpenCL runtime '
+        . 'that cannot write its kernel cache fails exactly this way. '
+        . 'It printed: ' . trim(implode(' | ', $output)));
+} else {
+    error_log('PROpeg off-target: ' . $rawHits . ' raw hit(s) for job ' . $jobId
+        . ' against ' . $accession . ' [' . $binary . ', device ' . $device . ']');
+}
+
 // ---------------------------------------------------------------------------
 // Score
 // ---------------------------------------------------------------------------
@@ -512,9 +578,19 @@ exec($scoreCmd, $scoreOut, $scoreCode);
 
 // The raw hit list and the inputs are intermediates: the scored JSON supersedes
 // them, and on a big genome the raw file is the largest thing the job produces.
-@unlink($inFile);
+//
+// Unless the search came back empty. Then they are the only evidence of what
+// was actually asked, and deleting them leaves nothing to compare against a
+// hand-run of the same query -- which is exactly the comparison that finds
+// this class of fault. They age out with the rest of the job either way.
+if ($rawHits === 0) {
+    error_log('PROpeg off-target: keeping ' . $inFile . ' and ' . $rawFile
+        . ' for inspection, because the search returned nothing.');
+} else {
+    @unlink($inFile);
+    @unlink($rawFile);
+}
 @unlink($specFile);
-@unlink($rawFile);
 
 if ($scoreCode !== 0 || !is_file($scoredFile)) {
     otFail('The hits were found but could not be scored. ' . trim(implode(' ', array_slice($scoreOut, 0, 3))));

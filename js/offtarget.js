@@ -84,12 +84,44 @@
             + escapeHtml(text) + '</th></tr>';
     }
 
+    /**
+     * Where this guide's own target sits in the assembly, if the search found
+     * it. A spacer taken from the design should match the reference exactly
+     * once; the location is worth stating, and its absence is worth shouting
+     * about (see noOnTarget below).
+     */
+    function onTargetSite(q) {
+        var sites = q.sites || [];
+        for (var i = 0; i < sites.length; i++) {
+            if (sites[i].mismatches === 0) {
+                return sites[i];
+            }
+        }
+        return null;
+    }
+
+    function siteLabel(site) {
+        return site.chrom + ' : ' + site.position + ' (' + site.strand + ')';
+    }
+
+    /**
+     * A guide with no perfect match has not been screened, whatever the scores
+     * say. The spacer is lifted out of the target sequence, so it is in the
+     * genome by construction unless the assembly is the wrong one, the target
+     * is a transgene or a divergent cultivar, or -- the case worth catching --
+     * the search itself came back empty. Reporting 100% specificity for that
+     * would be reporting a failure as a clean bill of health.
+     */
+    function noOnTarget(q) {
+        return (q.perfect_matches || 0) === 0;
+    }
+
     function summaryTable(res, queries, scope) {
         var maxMm = res.max_mismatches || 4;
-        var columns = 6 + maxMm;
+        var columns = 7 + maxMm;
         var head = caption('Off-target summary ' + scope + ' — ' + genomeLine(res), columns)
             + '<tr><th>Guide</th><th>Spacer (5&prime;&ndash;3&prime;)</th><th>Used as</th>'
-            + '<th>Perfect matches</th>';
+            + '<th>On-target site</th><th>Perfect matches</th>';
         for (var m = 1; m <= maxMm; m++) {
             head += '<th>' + m + ' mm</th>';
         }
@@ -97,15 +129,21 @@
 
         var body = '';
         queries.forEach(function (q, idx) {
-            var row = '<tr><td>' + (idx + 1) + '</td>'
+            var on = onTargetSite(q);
+            var missing = noOnTarget(q);
+            var row = '<tr' + (missing ? ' class="ot-nohit"' : '') + '>'
+                + '<td>' + (idx + 1) + '</td>'
                 + '<td class="ot-seq">' + escapeHtml(q.spacer) + '</td>'
                 + '<td>' + escapeHtml(describeUses(q.uses)) + '</td>'
+                + '<td>' + (on ? escapeHtml(siteLabel(on)) : 'not found') + '</td>'
                 + '<td>' + q.perfect_matches + '</td>';
             for (var m = 1; m <= maxMm; m++) {
                 row += '<td>' + (q.counts[String(m)] || 0) + '</td>';
             }
-            row += '<td>' + q.mit_specificity + (q.mit_approximate ? ' (approx.)' : '') + '</td>'
-                + '<td>' + (q.cfd_specificity === null ? 'n/a' : q.cfd_specificity) + '</td></tr>';
+            // With no on-target the two scores are arithmetic on an empty set,
+            // which reads as 100 and means nothing.
+            row += '<td>' + (missing ? 'n/a' : q.mit_specificity + (q.mit_approximate ? ' (approx.)' : '')) + '</td>'
+                + '<td>' + (missing || q.cfd_specificity === null ? 'n/a' : q.cfd_specificity) + '</td></tr>';
             body += row;
         });
 
@@ -118,6 +156,14 @@
         var html = '<div class="offtarget-guide">'
             + '<h4>Guide ' + (idx + 1) + ': <span class="ot-seq">' + escapeHtml(q.spacer) + '</span> '
             + '<span class="offtarget-uses">' + escapeHtml(uses) + '</span></h4>';
+
+        if (noOnTarget(q)) {
+            html += '<p class="offtarget-warning"><strong>The on-target site was not found.</strong> '
+                + 'This spacer is taken from the sequence you submitted, so it should match this '
+                + 'assembly exactly once. It did not, which usually means the assembly is not the '
+                + 'one the target came from &ndash; or that the search returned nothing at all. '
+                + 'Treat the scores below as unverified rather than as a clean result.</p>';
+        }
 
         if (!q.sites.length) {
             html += '<p class="offtarget-note">No site in this assembly matches within '
@@ -170,6 +216,20 @@
 
         if (!queries.length) {
             return html + '<p class="offtarget-note">No guides from this design were searched.</p>';
+        }
+
+        // Every guide missing its own target is not a biological result. It
+        // means the search produced nothing, and the likely causes are the
+        // host's, not the design's -- so say that once, at the top, rather
+        // than leaving a page of zeroes that reads like perfect specificity.
+        var allEmpty = queries.every(function (q) { return (q.total_sites || 0) === 0; });
+        if (allEmpty) {
+            html += '<p class="offtarget-warning"><strong>This search found nothing at all, '
+                + 'not even the on-target sites.</strong> Every spacer here is taken from the '
+                + 'submitted sequence, so each should match the assembly it was screened against. '
+                + 'A result of zero everywhere points at the installed assembly or the '
+                + 'Cas-OFFinder/OpenCL setup on this server rather than at these guides. The '
+                + 'scores below are meaningless until that is fixed.</p>';
         }
 
         html += summaryTable(res, queries, scope);

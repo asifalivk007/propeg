@@ -269,17 +269,31 @@ sudo -u www-data /var/www/propeg/ext_tools/cas-offinder/cas-offinder | head
 That last line is the test that matters: it has to print a version banner and
 a non-empty *Available device list*.
 
-**OpenCL.** `conda install pocl` writes its ICD to
-`<prefix>/etc/OpenCL/vendors`, which the loader reads only when
-`OCL_ICD_VENDORS` points there, so a conda runtime is invisible without it.
-PROpeg sets the variable itself when the binary it found sits in a conda
-prefix **and** `/etc/OpenCL/vendors` holds no ICD of its own: the variable
-replaces the loader's default search path rather than adding to it, so setting
-it on a host where `apt install pocl-opencl-icd` already works would hide the
-runtime that works. Add the same `export` line above the `exec` in a wrapper
-only under that same condition — an empty `/etc/OpenCL/vendors`. (There is no
-`pocl` executable to check for; it is a library. `ls /etc/OpenCL/vendors` is
-the test.)
+**OpenCL.** Cas-OFFinder needs a device, and the usual reason it has none
+under the web server when it has one in your shell is the ICD. `conda install
+pocl` writes its ICD to `<prefix>/etc/OpenCL/vendors`, which the loader reads
+only when `OCL_ICD_VENDORS` points there — conda's activate script sets it,
+a web server does not.
+
+PROpeg resolves this by asking rather than guessing: it lists devices on the
+default search path, and if that finds none and the binary sits in a conda
+prefix with its own ICD, it sets `OCL_ICD_VENDORS` there and asks again. It
+has to be this way round. The variable *replaces* the default search path
+instead of adding to it, so a host with a working `apt install
+pocl-opencl-icd` must keep using it — but a host can equally have an ICD in
+`/etc/OpenCL/vendors` whose library yields no device, and then only the conda
+one works. Which of the two applies cannot be read off the filesystem.
+
+An operator who sets `OCL_ICD_VENDORS` keeps their value and neither step
+runs. (There is no `pocl` executable to look for; it is a library.
+`ls /etc/OpenCL/vendors` and `ls <conda prefix>/etc/OpenCL/vendors` show what
+is installed, and the test that settles it is running cas-offinder **as the
+web server user**:
+`sudo -u www-data /opt/conda/bin/cas-offinder | tail -3`.)
+
+PROpeg also points `POCL_CACHE_DIR` at a writable directory when the web
+server user has no writable `$HOME`, since pocl compiles its kernels at run
+time and caches them under it.
 
 The message shown in the browser stays short on purpose. The paths PROpeg
 tried, and whatever Cas-OFFinder printed, go to
